@@ -112,7 +112,7 @@ In this kind of file a backslash has a special meaning. If the password contains
 1. Double-click **`start-notta-pos.cmd`**. A window opens, checks that Java, the settings file, and the database are in place, and starts the app. If something is missing it says what, in plain words.
 2. Wait for a line that ends `Started NotaPosApplication in ... seconds`. On the first start, the lines before it show the tables being created (`Migrating schema "public" to version ...`) and a warning that a first manager was created with PIN 1234.
 3. On this machine, open http://localhost:8080 in a browser. The PIN pad appears.
-4. Enter **1234**. The app asks for the current PIN (1234 again), then a new one, then the new one again. Choose it now. This is rule 2.
+4. Enter **1234**. The app then asks for the PIN you want, and for the same PIN again. Choose it now. This is rule 2. When it is saved the app opens and says "Your new PIN is set"; if you have not seen that line, the PIN has not changed. (If the page was reloaded in between, it first asks for the PIN you signed in with, 1234.)
 
 The window is the app. **Closing it, or pressing Ctrl+C in it, stops the app.** Leave it open while the app is in use.
 
@@ -247,6 +247,7 @@ The phone layout was built and checked in a desktop browser set to a phone's siz
 Signing in and getting around:
 
 - [ ] The PIN pad is all on screen without scrolling, and each key registers one tap (no double digits, no missed taps).
+- [ ] On a new database: signing in with 1234 asks for the new PIN twice and nothing else, START AGAIN and SIGN OUT are both on screen, and Home says "Your new PIN is set".
 - [ ] After signing in, Home shows every screen your role has, two buttons to a line.
 - [ ] On any screen, the row of screen buttons is at the bottom of the phone, above the browser's own bar and not hidden under it. It slides sideways with a finger, and the screen you are on is lit and in view.
 - [ ] Nothing on any screen below slides sideways as a whole page.

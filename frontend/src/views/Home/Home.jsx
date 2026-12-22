@@ -17,7 +17,14 @@ const HOME_BUTTONS = [
   { view: 'staff', label: 'STAFF' }
 ];
 
-function Home({ setCurrentView }) {
+/**
+ * The landing screen: who is signed in, and a button for each screen their role may open.
+ *
+ * @param {Function} setCurrentView - Opens a screen
+ * @param {boolean} [pinJustChanged] - True right after this person chose a new PIN. App.jsx turns it
+ *                                     off when they leave Home, so the line is seen once.
+ */
+function Home({ setCurrentView, pinJustChanged = false }) {
   const { staff, signOut } = useStaff();          // Who is signed in
 
   return (
@@ -42,6 +49,12 @@ function Home({ setCurrentView }) {
         <Logo pictureClassName="home-logo" size="large" />
       </div>
       
+      {/* Choosing a PIN used to end with the app simply opening, which looked the same as if
+          nothing had been saved. role="status": a screen reader reads it out. */}
+      {pinJustChanged && (
+        <p className="home-notice" role="status">Your new PIN is set. Use it from now on.</p>
+      )}
+
       <div className="home-buttons">
         {/* Only the screens this person's role may open are offered (see utils/roles.js) */}
         {HOME_BUTTONS.filter(button => canOpenScreen(staff?.role, button.view)).map(button => (

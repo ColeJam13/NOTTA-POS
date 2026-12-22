@@ -14,7 +14,8 @@ import './SignIn.css';
  * for how long, and that a manager can release the terminal (on the Staff
  * screen) so nobody has to wait the pause out.
  *
- * @param {Function} onSignedIn - Called with { staff, token } when a PIN is accepted
+ * @param {Function} onSignedIn - Called with { staff, token } when a PIN is accepted, and the PIN itself:
+ *                                someone who must choose a new PIN next is not asked to type this one again
  */
 function SignIn({ onSignedIn }) {
   const [message, setMessage] = useState('');
@@ -29,7 +30,7 @@ function SignIn({ onSignedIn }) {
       });
 
       if (response.ok) {
-        onSignedIn(await response.json());
+        onSignedIn(await response.json(), fullPin);
         return;
       }
 

@@ -41,7 +41,7 @@ const tap = (label) => userEvent.click(screen.getByRole('button', { name: label 
 const dots = () => screen.getByRole('status');
 const filledDots = () => document.querySelectorAll('.pin-dot.filled').length;
 
-test('the fourth digit sends the PIN and hands back who signed in', async () => {
+test('the fourth digit sends the PIN and hands back who signed in, with the PIN they typed', async () => {
   const onSignedIn = vi.fn();
   render(<SignIn onSignedIn={onSignedIn} />);
 
@@ -56,7 +56,7 @@ test('the fourth digit sends the PIN and hands back who signed in', async () => 
   await waitFor(() => expect(onSignedIn).toHaveBeenCalledWith({
     staff: { staffId: 1, name: 'Sarah', role: 'server', isActive: true },
     token: 'a-token'
-  }));
+  }, '1234'));                                                      // For someone who must choose a new PIN next (see App.jsx)
   expect(pinsSent).toEqual(['1234']);
 });
 

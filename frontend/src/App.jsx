@@ -56,6 +56,17 @@ function App() {
   // Who is signed in: { staffId, name, role, mustChangePin }, or null when nobody is
   const [staff, setStaff] = useState(null);
 
+  // The PIN that was just typed to sign in, kept ONLY for someone who must now choose a new
+  // one: the backend wants the old PIN with the change, and asking for it again seconds
+  // later misled people (see views/ChangePin). It lives in this variable and nowhere else.
+  // Never put it in sessionStorage or localStorage: those can be read later by whoever is at
+  // the device. It is forgotten when the PIN is changed, on sign-out, and by a page reload.
+  const [signInPin, setSignInPin] = useState(null);
+
+  // The staff ID of someone who has just set a new PIN, until they leave Home, which says so
+  // once. An ID and not true/false, so it can never be said to the next person to sign in.
+  const [pinJustChangedBy, setPinJustChangedBy] = useState(null);
+
   // True while a stored token is being checked after a page reload, so the PIN
   // screen does not flash up for someone who is still signed in
   const [checkingSession, setCheckingSession] = useState(() => readStoredToken() !== null);
@@ -66,6 +77,8 @@ function App() {
     setSessionToken(null);
     storeToken(null);
     setStaff(null);
+    setSignInPin(null);
+    setPinJustChangedBy(null);
     setSelectedTable(null);
     setCurrentViewState('home');
   }, []);
@@ -77,11 +90,22 @@ function App() {
   }, [clearSession]);
 
   // A PIN was accepted
-  const handleSignedIn = useCallback(({ staff: signedInStaff, token }) => {
+  const handleSignedIn = useCallback(({ staff: signedInStaff, token }, pin) => {
     setSessionToken(token);
     storeToken(token);
     setStaff(signedInStaff);
+    setSignInPin(signedInStaff.mustChangePin ? pin : null);         // Nobody else's PIN is kept
+    setPinJustChangedBy(null);
     setCurrentViewState('home');
+  }, []);
+
+  // A new PIN was set: the backend hands the person back with nothing left to change, and the app opens
+  const handlePinChanged = useCallback((changedStaff) => {
+    // The answer can arrive after someone tapped SIGN OUT without waiting for it. Then this
+    // person is no longer signed in here, and must not be put back on the screen.
+    setStaff(current => (current !== null && current.staffId === changedStaff.staffId ? changedStaff : current));
+    setSignInPin(null);
+    setPinJustChangedBy(changedStaff.staffId);
   }, []);
 
   // When the app loads: if a token was stored (the page was reloaded), ask the backend
@@ -142,6 +166,8 @@ function App() {
     // as a button on one screen that leads to another.)
     if (!canOpenScreen(staff?.role, view)) return;
 
+    setPinJustChangedBy(null);        // "Your new PIN is set" is said once: not again on coming back to Home
+
     if (view === 'createOrder') {
       setOrderScreenVisit(visit => visit + 1);
     }
@@ -160,9 +186,9 @@ function App() {
   // Signed in with the starter PIN: the only screen is "choose a new PIN". The backend
   // refuses everything else from this person too, so no other screen would work anyway.
   // When the PIN is changed the backend hands the person back without the flag, and the
-  // app opens as usual.
+  // app opens as usual, with a line on Home saying that it worked.
   if (staff.mustChangePin) {
-    return <ChangePin staff={staff} onPinChanged={setStaff} onSignOut={signOut} />;
+    return <ChangePin staff={staff} signInPin={signInPin} onPinChanged={handlePinChanged} onSignOut={signOut} />;
   }
 
   return (
@@ -227,7 +253,7 @@ function App() {
     return <Gallery setCurrentView={setCurrentView} setSelectedTable={setSelectedTable} />;
   }
 
-  return <Home setCurrentView={setCurrentView} setSelectedTable={setSelectedTable} />;  
+  return <Home setCurrentView={setCurrentView} setSelectedTable={setSelectedTable} pinJustChanged={pinJustChangedBy === staff.staffId} />;  
   }
 }
 

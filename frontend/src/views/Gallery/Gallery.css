@@ -241,6 +241,11 @@
   max-height: none;
 }
 
+/* On Home this line sits in the gap under the logo, by a negative margin. Here there is no logo. */
+.home-notice.gallery-home-notice {
+  margin: var(--space-12) 0;
+}
+
 .gallery-pin-pad {
   display: flex;
   flex-direction: column;
