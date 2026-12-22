@@ -1,6 +1,7 @@
 package com.notapos.repository;
 
 import org.junit.jupiter.api.BeforeEach;
+import com.notapos.testsupport.TestDatabase;
 import org.springframework.boot.jdbc.test.autoconfigure.AutoConfigureTestDatabase;
 import org.springframework.boot.data.jpa.test.autoconfigure.DataJpaTest;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -14,7 +15,8 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
  * WHY: Tests run against real PostgreSQL database behavior, not mocks or H2
  * 
  * HOW IT WORKS:
- * 1. Starts PostgreSQL 16 container ONCE before any tests run
+ * 1. Starts a PostgreSQL container ONCE before any tests run (version 16 unless the
+ *    tests are told otherwise: see TestDatabase, the one place that names it)
  * 2. Container is shared across ALL test classes (singleton pattern)
  * 3. Each test method gets a fresh transaction (rolled back after test)
  * 4. Container stops automatically when JVM exits
@@ -40,7 +42,8 @@ public abstract class BaseRepositoryTest {
     /**
      * Shared PostgreSQL container for ALL tests - SINGLETON PATTERN.
      * 
-     * Using PostgreSQL 16 to match production database.
+     * PostgreSQL 16 by default, to match the owner's own database; CI also runs
+     * every test on 18, the version on the home server (see TestDatabase).
      * Container is started once and reused across all test classes.
      * 
      * NOTE: Not using @Container annotation - we manage lifecycle manually
@@ -50,10 +53,8 @@ public abstract class BaseRepositoryTest {
 
     // Static initializer block - runs once when class is loaded
     static {
-        postgres = new PostgreSQLContainer("postgres:16-alpine")
-                .withDatabaseName("notta_pos_test")
-                .withUsername("test")
-                .withPassword("test");
+        // Which PostgreSQL, and the user name and password, are TestDatabase's to say
+        postgres = TestDatabase.newContainer("notta_pos_test");
         postgres.start();
     }
 

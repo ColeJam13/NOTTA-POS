@@ -12,6 +12,8 @@
 #         5. send the script, the stylesheet, and the API's answers compressed
 #         6. ask search engines to stay away
 #         7. do all of that without writing its database queries to the log
+#         8. say which PostgreSQL it found itself talking to, and, when a
+#            version was asked for, be on that one
 #       Then it stops the jar.
 #
 # WHY:  A "smoke test" is the quick check that a thing switches on at all,
@@ -33,6 +35,11 @@
 #
 # USAGE:  ./deploy/smoke-test.sh [path-to-jar] [port]
 #         defaults: release/notta-pos/notta-pos.jar and port 8099
+#
+#         EXPECT_POSTGRES=18 ./deploy/smoke-test.sh
+#         also fails unless the database is PostgreSQL 18 (any 18.x). CI runs
+#         this script once against 16 and once against 18 and sets this each
+#         time, so that neither run can quietly be the other version.
 # ============================================================================
 
 set -u
@@ -149,6 +156,27 @@ if [ "$QUERIES" = "0" ]; then
     pass "the log holds no database queries"
 else
     miss "the log holds ${QUERIES} lines of database queries (an idle server would add more every second)"
+fi
+
+# 8. Which PostgreSQL the jar found itself talking to. Flyway (which runs the migrations at
+# start-up) writes it into the log: "Database: jdbc:postgresql://... (PostgreSQL 18.7)".
+# grep -o keeps only the part in brackets; the rest strips it down to "18.7".
+DB_VERSION="$(grep -o '(PostgreSQL [0-9][0-9.]*)' "$LOG" | head -n 1 | tr -d '()' | cut -d' ' -f2)"
+EXPECTED="${EXPECT_POSTGRES:-}"
+if [ -z "$DB_VERSION" ]; then
+    # Nothing to compare with. That only matters when a version was asked for.
+    if [ -n "$EXPECTED" ]; then
+        miss "the log does not say which PostgreSQL the jar started against (PostgreSQL ${EXPECTED} was asked for)"
+    else
+        echo "NOTE  the log does not say which PostgreSQL the jar started against"
+    fi
+elif [ -z "$EXPECTED" ]; then
+    pass "the database is PostgreSQL ${DB_VERSION}"
+# "18" is met by 18.7 (${DB_VERSION%%.*} is the part before the first dot); "18.7" only by 18.7
+elif [ "$DB_VERSION" = "$EXPECTED" ] || [ "${DB_VERSION%%.*}" = "$EXPECTED" ]; then
+    pass "the database is PostgreSQL ${DB_VERSION}, the version asked for (${EXPECTED})"
+else
+    miss "the database is PostgreSQL ${DB_VERSION}, but PostgreSQL ${EXPECTED} was asked for"
 fi
 
 echo ""

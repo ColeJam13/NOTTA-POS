@@ -1,5 +1,6 @@
 package com.notapos.migration;
 
+import com.notapos.testsupport.TestDatabase;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -44,11 +45,9 @@ import static org.junit.jupiter.api.Assertions.*;
  */
 class DatabaseMigrationTest {
 
-    private static final PostgreSQLContainer postgres =
-            new PostgreSQLContainer("postgres:16-alpine")
-                    .withDatabaseName("postgres")
-                    .withUsername("test")
-                    .withPassword("test");
+    // Which PostgreSQL this is (16 unless the tests are told otherwise) is TestDatabase's to
+    // say. The user name and password it sets are "test", which the helpers below type out.
+    private static final PostgreSQLContainer postgres = TestDatabase.newContainer("postgres");
 
     private static boolean baselineOnMigrate;
     private static String baselineVersion;
@@ -177,6 +176,30 @@ class DatabaseMigrationTest {
                 + "FROM information_schema.columns "
                 + "WHERE table_schema = 'public' AND table_name <> 'flyway_schema_history' "
                 + "ORDER BY table_name, column_name");
+    }
+
+    // ------------------------------------------------------------------
+    // 0. Which PostgreSQL these tests are running on
+    // ------------------------------------------------------------------
+
+    @Test
+    void testTheDatabase_ShouldBeTheVersionTheTestsWereAskedToRunOn() throws Exception {
+        // WHAT: Ask the running database what version it is, and compare with the setting
+        // WHY: CI runs every test twice, on PostgreSQL 16 (the owner's laptop) and on 18 (the
+        //      home server). If the image name were built wrongly, both runs would quietly be
+        //      the same version and "green on 18" would mean nothing. This is also where a
+        //      test run says in its output which version it was.
+
+        // When - "16.16" or "18.7"
+        String running = value(postgres.getJdbcUrl(), "SHOW server_version");
+        System.out.println("The database tests are running on PostgreSQL " + running
+                + " (asked for " + TestDatabase.version() + ", image " + TestDatabase.image() + ")");
+
+        // Then - asked for "18", running "18.7"; or asked for "18.7", running exactly that.
+        // The dot matters: "1" must not be satisfied by "18.7".
+        String asked = TestDatabase.version();
+        assertTrue(running.equals(asked) || running.startsWith(asked + "."),
+                "The tests were asked to run on PostgreSQL " + asked + " but the database says it is " + running);
     }
 
     // ------------------------------------------------------------------
