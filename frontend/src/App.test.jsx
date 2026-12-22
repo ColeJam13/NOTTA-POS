@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import App from './App';
 import { setSessionToken } from './services/api';
@@ -28,6 +28,7 @@ const STAFF_BY_PIN = {
 
 let requests;         // [{ method, path, token }] - token is the X-Staff-Token header that was sent
 let liveTokens;       // token -> staff, for sessions the fake backend still knows
+let pinChanges;       // the body of every PUT /api/staff/me/pin
 let templateOnBackend;    // what GET /api/settings says the restaurant's template is
 let notificationsOnBackend;   // what GET /api/notifications says the signed-in person has
 
@@ -35,6 +36,7 @@ const json = (data, status = 200) => ({ ok: status < 300, status, json: async ()
 
 beforeEach(() => {
   requests = [];
+  pinChanges = [];
   liveTokens = {};
   templateOnBackend = '8-bit';
   notificationsOnBackend = [];
@@ -77,6 +79,7 @@ beforeEach(() => {
       return liveTokens[token] ? json(liveTokens[token]) : json({ message: 'Sign in to continue.' }, 401);
     }
     if (method === 'PUT' && path === '/api/staff/me/pin') {
+      pinChanges.push(JSON.parse(options.body));
       // Like the real backend: the person is handed back with nothing left to change
       liveTokens[token] = { ...liveTokens[token], mustChangePin: false };
       return json(liveTokens[token]);
@@ -260,43 +263,112 @@ test('signing in with the starter PIN leads to choosing a new PIN, and to nothin
   render(<App />);
   await typePin('1234');
 
-  // Not Home: the only screen is the one that asks for a new PIN
-  expect(await screen.findByText('ENTER YOUR CURRENT PIN')).toBeInTheDocument();
+  // Not Home: the only screen is the one that asks for a new PIN. It does not ask for 1234 again.
+  expect(await screen.findByText('CHOOSE A NEW PIN')).toBeInTheDocument();
   expect(screen.getByText(/You signed in with the starter PIN/)).toBeInTheDocument();
   expect(screen.queryByText(/Signed in as/)).not.toBeInTheDocument();
   expect(homeButtons()).toEqual([]);
 
-  // Current PIN, new PIN, new PIN again
+  // Two entries: the new PIN, and the new PIN again
+  await typePin('4821');
+  await screen.findByText('ENTER THE NEW PIN AGAIN');
+  await typePin('4821');
+
+  // The app opens, as the same person, without signing in again, and says that it worked
+  expect(await screen.findByText(/Signed in as/)).toHaveTextContent('Signed in as Manager (Manager)');
+  expect(screen.getByText(/Your new PIN is set/)).toBeInTheDocument();
+  expect(homeButtons()).toContain('STAFF');
+  expect(requests).toContainEqual({ method: 'PUT', path: '/api/staff/me/pin', token: 'token-for-Manager' });
+  expect(pinChanges).toEqual([{ currentPin: '1234', newPin: '4821' }]);     // The backend still got its proof
+});
+
+test('"Your new PIN is set" is said once: it is gone after leaving Home, and is never said to anyone else', async () => {
+  render(<App />);
+  expect(screen.queryByText(/Your new PIN is set/)).not.toBeInTheDocument();
   await typePin('1234');
   await screen.findByText('CHOOSE A NEW PIN');
   await typePin('4821');
   await screen.findByText('ENTER THE NEW PIN AGAIN');
   await typePin('4821');
+  await screen.findByText(/Your new PIN is set/);
 
-  // The app opens, as the same person, without signing in again
-  expect(await screen.findByText(/Signed in as/)).toHaveTextContent('Signed in as Manager (Manager)');
-  expect(homeButtons()).toContain('STAFF');
-  expect(requests).toContainEqual({ method: 'PUT', path: '/api/staff/me/pin', token: 'token-for-Manager' });
+  // Away and back
+  await userEvent.click(screen.getByRole('button', { name: 'FLOOR MAP' }));
+  await screen.findByText('W1');
+  await userEvent.click(screen.getByText(/notta-pos/i));
+  await screen.findByText(/Signed in as/);
+  expect(screen.queryByText(/Your new PIN is set/)).not.toBeInTheDocument();
+
+  // Someone who signs in with an ordinary PIN was never told it
+  await userEvent.click(screen.getByRole('button', { name: 'SIGN OUT' }));
+  await typePin('1111');
+  expect(await screen.findByText(/Signed in as/)).toHaveTextContent('Sarah Miller');
+  expect(screen.queryByText(/Your new PIN is set/)).not.toBeInTheDocument();
 });
 
-test('reloading while a new PIN is still owed comes back to the same screen, not to Home', async () => {
+test('the PIN typed to sign in is never written to the browser\'s storage', async () => {
+  render(<App />);
+  await typePin('1234');
+  await screen.findByText('CHOOSE A NEW PIN');
+
+  // Everything the page has stored, on this tab and on the device, as one text
+  const stored = JSON.stringify([{ ...window.sessionStorage }, { ...window.localStorage }]);
+  expect(stored).toContain('token-for-Manager');                    // The token is there (the check can see)...
+  expect(stored).not.toContain('1234');                             // ...and the PIN is not
+});
+
+test('signing out while the new PIN is being saved does not put that person back on the screen', async () => {
+  render(<App />);
+  await typePin('1234');
+  await screen.findByText('CHOOSE A NEW PIN');
+
+  // From here the backend saves the change at once, but its answer is slow to arrive
+  const answerAtOnce = global.fetch;
+  let finish;
+  global.fetch = vi.fn((url, options = {}) => {
+    const answer = answerAtOnce(url, options);
+    if (options.method !== 'PUT') return answer;
+    return new Promise(resolve => { finish = () => resolve(answer); });
+  });
+  await typePin('4821');
+  await screen.findByText('ENTER THE NEW PIN AGAIN');
+  await typePin('4821');
+  await screen.findByText('Saving...');
+
+  await userEvent.click(screen.getByRole('button', { name: 'SIGN OUT' }));
+  await act(async () => { finish(); });
+
+  expect(screen.getByText('ENTER YOUR PIN')).toBeInTheDocument();
+  expect(screen.queryByText(/Signed in as/)).not.toBeInTheDocument();
+});
+
+test('reloading while a new PIN is still owed asks for the current PIN first, and does not open Home', async () => {
   const first = render(<App />);
   await typePin('1234');
-  await screen.findByText('ENTER YOUR CURRENT PIN');
+  await screen.findByText('CHOOSE A NEW PIN');
   first.unmount();                                                  // The page goes away...
   setSessionToken(null);
 
   render(<App />);                                                  // ...and loads again
 
   // Reloading is not a way around it: the backend still says a new PIN is owed
-  expect(await screen.findByText('ENTER YOUR CURRENT PIN')).toBeInTheDocument();
+  expect(await screen.findByText('First, enter the PIN you signed in with.')).toBeInTheDocument();
   expect(screen.queryByText(/Signed in as/)).not.toBeInTheDocument();
+
+  // The PIN was in memory and the page forgot it, so this path takes three entries
+  await typePin('1234');
+  await screen.findByText('CHOOSE A NEW PIN');
+  await typePin('4821');
+  await screen.findByText('ENTER THE NEW PIN AGAIN');
+  await typePin('4821');
+  expect(await screen.findByText(/Your new PIN is set/)).toBeInTheDocument();
+  expect(pinChanges).toEqual([{ currentPin: '1234', newPin: '4821' }]);
 });
 
 test('SIGN OUT on the choose-a-new-PIN screen goes back to the PIN pad, so someone else can sign in', async () => {
   render(<App />);
   await typePin('1234');
-  await screen.findByText('ENTER YOUR CURRENT PIN');
+  await screen.findByText('CHOOSE A NEW PIN');
 
   await userEvent.click(screen.getByRole('button', { name: 'SIGN OUT' }));
 
@@ -466,7 +538,7 @@ test('nothing is asked about the template while a new PIN is still owed', async 
   // only fill the log with refusals
   render(<App />);
   await typePin('1234');
-  await screen.findByText(/CHOOSE A NEW PIN|ENTER YOUR CURRENT PIN/i);
+  await screen.findByText('CHOOSE A NEW PIN');
 
   expect(settingsRequests()).toEqual([]);
 });

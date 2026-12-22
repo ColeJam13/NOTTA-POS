@@ -53,6 +53,22 @@
   transform: translateY(-3px);
 }
 
+/* "Your new PIN is set", between the logo and the buttons, shown once. Gone again as soon as
+   a screen is opened. The margin above is negative so that it sits INSIDE the gap that is
+   already under the logo: this screen fills a small laptop's window as it is, and a line
+   that pushed the rest apart would push the logo off the top. */
+.home-notice {
+  margin: calc(-1 * var(--space-60)) var(--space-20) var(--space-12);
+  padding: var(--space-12) var(--space-20);
+  background: var(--color-surface);
+  border: var(--border-width) solid var(--color-border-primary);
+  border-radius: var(--radius-box);
+  color: var(--color-text);
+  font-size: var(--font-size-12);
+  line-height: var(--line-height);
+  text-align: center;
+}
+
 /* Who is signed in, top right of the Home screen */
 .home-signed-in {
   position: absolute;
@@ -125,6 +141,11 @@
 
   .home-logo {
     max-width: 260px;
+  }
+
+  /* The gap under the logo is smaller here and the page scrolls, so the line takes its own room */
+  .home-notice {
+    margin: 0 0 var(--space-20);
   }
 
   .home-buttons {

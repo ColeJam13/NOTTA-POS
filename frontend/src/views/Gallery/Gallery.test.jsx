@@ -117,6 +117,8 @@ test('the 86 board, the PIN pad, payment, messages, and paused terminals are all
 
   expect(within(piece('THE PIN PAD')).getByRole('alert')).toHaveTextContent('PIN not recognized.');
   expect(within(piece('THE PIN PAD')).getByRole('button', { name: '5' })).toBeInTheDocument();
+  expect(within(piece('THE PIN PAD')).getByRole('button', { name: 'START AGAIN' })).toBeInTheDocument();
+  expect(within(piece('MESSAGES AND PAUSED TERMINALS')).getByText(/Your new PIN is set/)).toBeInTheDocument();
 
   const payment = piece('TAKING PAYMENT');
   expect(within(payment).getByText('GRAND TOTAL:')).toBeInTheDocument();

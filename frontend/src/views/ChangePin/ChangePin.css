@@ -8,15 +8,36 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: var(--space-18);
+  gap: var(--space-12);
   background: var(--color-bg);
   color: var(--color-text);
   padding: var(--space-20);
 }
 
+/* Smaller than on the sign-in screen: this one has more to say above the pad and one more
+   button under it, and the pad must stay on screen */
 .change-pin-logo {
-  max-width: 240px;
+  max-width: 140px;
   width: 45%;
+}
+
+/* What the pad is asking for: which step this is, the instruction, and (on the step that
+   chooses the PIN) why. The box keeps the height of the tallest step and its words sit at
+   the bottom, next to the pad. Without that the keys would jump under the finger between
+   one PIN and the next. */
+.change-pin-ask {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-12);
+  min-height: 126px;
+}
+
+.change-pin-step {
+  color: var(--color-text-muted);
+  font-size: var(--font-size-10);
+  text-align: center;
 }
 
 /* Why this screen is here instead of the app */
@@ -32,11 +53,28 @@
   color: var(--color-heading);
   font-size: var(--font-size-16);
   letter-spacing: var(--letter-spacing-wide);
+  line-height: var(--line-height);        /* "First, enter the PIN you signed in with." takes two lines on a phone */
+  max-width: 420px;
   text-align: center;
 }
 
-.change-pin-sign-out {
+/* The pad's message can be a whole sentence here: keep it as narrow as the pad, and keep
+   room for two lines (an "em" is the size of the text) so the keys do not move when one appears */
+.change-pin-page .pin-message {
+  max-width: 340px;
+  min-height: 3em;
+  line-height: var(--line-height);
+}
+
+/* START AGAIN and SIGN OUT, side by side under the pad */
+.change-pin-ways-out {
+  display: flex;
+  gap: var(--space-12);
   margin-top: var(--space-6);
+}
+
+.change-pin-start-again,
+.change-pin-sign-out {
   padding: var(--space-12) var(--space-20);
   background: transparent;
   color: var(--color-text-muted);
@@ -49,14 +87,34 @@
   transition: all 0.15s;
 }
 
+.change-pin-start-again:hover:not(:disabled) {
+  border-color: var(--color-border);
+  color: var(--color-text);
+}
+
+.change-pin-start-again:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
 .change-pin-sign-out:hover {
   border-color: var(--color-border-danger);
   color: var(--color-danger);
 }
 
-/* ----- On a phone (see App.css): SIGN OUT is big enough to tap ----- */
+/* ----- On a phone (see App.css): the two buttons are big enough to tap ----- */
 @media (max-width: 700px) {
+  .change-pin-start-again,
   .change-pin-sign-out {
     min-height: 44px;
+  }
+}
+
+/* ----- On a short phone: no logo, so that the pad and both buttons are on screen without
+   scrolling. (The pad's keys are shorter there too: see PinPad.css.) ----- */
+@media (max-width: 700px) and (max-height: 700px) {
+  .change-pin-logo,
+  .change-pin-page .logo-text {
+    display: none;
   }
 }

@@ -31,6 +31,7 @@ import '../EightySixBoard/EightySixBoard.css';
 import '../Staff/Staff.css';
 import '../Challenges/Challenges.css';
 import '../Home/Home.css';
+import '../ChangePin/ChangePin.css';
 import './Gallery.css';
 
 /**
@@ -394,9 +395,15 @@ function Gallery({ setCurrentView, setSelectedTable }) {
             </div>
           </Piece>
 
-          <Piece title="THE PIN PAD" note="With a refusal showing. Typing digits fills the dots; nothing is checked.">
+          <Piece title="THE PIN PAD" note="With a refusal showing. Typing digits fills the dots; nothing is checked. Under it, what the choose-a-PIN screen puts around the pad.">
             <div className="gallery-pin-pad">
               <PinPad message="PIN not recognized." onComplete={nothing} />
+              <p className="change-pin-step">Step 1 of 2</p>
+              <p className="change-pin-why">You signed in with the starter PIN. Choose a PIN of your own to continue.</p>
+              <div className="change-pin-ways-out">
+                <button className="change-pin-start-again" onClick={nothing}>START AGAIN</button>
+                <button className="change-pin-sign-out" onClick={nothing}>SIGN OUT</button>
+              </div>
             </div>
           </Piece>
 
@@ -487,10 +494,11 @@ function Gallery({ setCurrentView, setSelectedTable }) {
             </div>
           </Piece>
 
-          <Piece title="MESSAGES AND PAUSED TERMINALS" note="An error box, a refusal under a form, and terminals paused for wrong PINs (Staff screen).">
+          <Piece title="MESSAGES AND PAUSED TERMINALS" note="An error box, a refusal under a form, the line Home shows once after a new PIN is set, and terminals paused for wrong PINs (Staff screen).">
             <div className="floor-error">The layout could not be saved.</div>
             <div className="eighty-six-error">That could not be changed. Try again.</div>
             <p className="staff-message">That PIN is already in use.</p>
+            <p className="home-notice gallery-home-notice">Your new PIN is set. Use it from now on.</p>
             <div className="staff-paused">
               {PAUSED_TERMINALS.map(terminal => <PausedTerminalRow key={terminal.device} terminal={terminal} onRelease={nothing} />)}
             </div>
