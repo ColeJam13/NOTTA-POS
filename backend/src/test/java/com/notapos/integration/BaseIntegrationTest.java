@@ -7,6 +7,7 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import com.notapos.testsupport.SignIn;
+import com.notapos.testsupport.TestDatabase;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
@@ -35,7 +36,8 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
  *   - @AutoConfigureMockMvc provides MockMvc, which sends requests to it
  *     without opening a network port.
  *   - The container is started once and shared by every integration test
- *     class (the same singleton pattern as BaseRepositoryTest).
+ *     class (the same singleton pattern as BaseRepositoryTest). Which
+ *     PostgreSQL version it runs is TestDatabase's to say.
  *
  * These tests are slower than the others (the application starts once, a few
  * seconds). Use them for rules that cross layers, not for every method.
@@ -66,10 +68,8 @@ public abstract class BaseIntegrationTest {
 
     // Static initializer block - runs once when the class is loaded
     static {
-        postgres = new PostgreSQLContainer("postgres:16-alpine")
-                .withDatabaseName("notta_pos_integration")
-                .withUsername("test")
-                .withPassword("test");
+        // Which PostgreSQL, and the user name and password, are TestDatabase's to say
+        postgres = TestDatabase.newContainer("notta_pos_integration");
         postgres.start();
     }
 

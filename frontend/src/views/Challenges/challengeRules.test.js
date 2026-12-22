@@ -2,25 +2,43 @@ import {
   MEASURES, describeGoal, formatAmount, participantFor, percentOf, describeTime, statusFor, describePrize,
   emptyForm, formFrom, requestFrom, countableFrom
 } from './challengeRules';
-import { asBackendStamp, forgetServerTime, noteServerTime, serverNow } from '../../services/serverClock';
+import { forgetServerTime, noteServerTime } from '../../services/serverClock';
 
 /**
  * Tests for how a challenge reads on screen.
  *
  * These are plain functions, so each test hands one a challenge in the shape the
  * backend answers with (ChallengeView) and looks at the words that come back.
+ *
+ * THE CLOCK STANDS STILL HERE. "12m left" is a comparison between a challenge's end
+ * and now, and a real "now" moves while the test runs. These tests used to build an
+ * end as "now plus 12 minutes and one spare second" and hope less than that second
+ * went by before it was read back; the same pattern on the Challenges screen failed
+ * on CI. So every test in this file runs at one fixed moment (NOW below), the times
+ * are written out, and nothing depends on how fast the machine is.
  */
+
+// What time it is in every test here: Wednesday 18 November 2026, 2:30 in the afternoon
+const NOW = new Date(2026, 10, 18, 14, 30, 0);
 
 const challenge = (fields) => ({
   challengeId: 1, name: 'A challenge', description: null, measure: 'total_sales', target: 500,
   menuCategory: null, menuItemId: null, menuItemName: null, minChecks: null,
-  startsAt: asBackendStamp(serverNow() - 60 * 60 * 1000), endsAt: asBackendStamp(serverNow() + 60 * 60 * 1000),
+  startsAt: '2026-11-18T13:30:00', endsAt: '2026-11-18T15:30:00',       // Began an hour before NOW, ends an hour after
   prize: '$20', createdByName: 'Morgan', state: 'active', participants: [], ...fields
 });
 
 const person = (fields) => ({ staffId: 7, name: 'Sarah', progress: 0, checksClosed: 0, meetsTarget: false, completed: false, awardedAt: null, awardedByName: null, ...fields });
 
+beforeEach(() => {
+  // toFake: ['Date'] replaces only the clock ("what time is it"), not timers. setSystemTime
+  // then says what time it is, and it stays that time until the test ends.
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(NOW);
+});
+
 afterEach(() => {
+  vi.useRealTimers();
   forgetServerTime();
 });
 
@@ -117,28 +135,49 @@ test('the prize is waiting, or awarded by a manager, only for someone who comple
 // Time, by the backend's clock
 // ---------------------------------------------------------------------------
 
-const MINUTE = 60 * 1000, HOUR = 60 * MINUTE, DAY = 24 * HOUR;
+// It is 14:30:00 on 18 November (NOW above). Each time below is written out as the backend
+// would send it, so the words expected are plain arithmetic from 14:30.
+const endingAt = (stamp) => challenge({ state: 'active', endsAt: stamp });
+const startingAt = (stamp) => challenge({ state: 'upcoming', startsAt: stamp });
 
 test('time left on a running challenge, in the largest two units', () => {
-  const endsIn = (ms) => challenge({ state: 'active', endsAt: asBackendStamp(serverNow() + ms + 1000) });
+  expect(describeTime(endingAt('2026-11-18T14:42:00'))).toBe('12m left');
+  expect(describeTime(endingAt('2026-11-18T17:45:00'))).toBe('3h 15m left');
+  expect(describeTime(endingAt('2026-11-20T19:00:00'))).toBe('2d 4h left');          // And 30 minutes, which are not shown
+  expect(describeTime(endingAt('2026-11-18T14:30:20'))).toBe('less than a minute left');
+});
 
-  expect(describeTime(endsIn(12 * MINUTE))).toBe('12m left');
-  expect(describeTime(endsIn(3 * HOUR + 15 * MINUTE))).toBe('3h 15m left');
-  expect(describeTime(endsIn(2 * DAY + 4 * HOUR + 30 * MINUTE))).toBe('2d 4h left');
-  expect(describeTime(challenge({ state: 'active', endsAt: asBackendStamp(serverNow() + 20 * 1000) }))).toBe('less than a minute left');
+test('time left is counted in whole units and never rounded up', () => {
+  // This is the edge the old tests sat one second from: a second short of a unit reads as
+  // the unit below. Nobody is told they have 13 minutes when they have 12 and 59 seconds.
+  expect(describeTime(endingAt('2026-11-18T14:42:59'))).toBe('12m left');
+  expect(describeTime(endingAt('2026-11-18T14:43:00'))).toBe('13m left');
+
+  expect(describeTime(endingAt('2026-11-18T15:29:59'))).toBe('59m left');
+  expect(describeTime(endingAt('2026-11-18T15:30:00'))).toBe('1h 0m left');
+
+  expect(describeTime(endingAt('2026-11-19T14:29:59'))).toBe('23h 59m left');
+  expect(describeTime(endingAt('2026-11-19T14:30:00'))).toBe('1d 0h left');
+
+  // The same for a start: 25 hours 59 minutes is "1d 1h", and a minute later it is "1d 2h"
+  expect(describeTime(startingAt('2026-11-19T16:29:59'))).toBe('Starts in 1d 1h');
+  expect(describeTime(startingAt('2026-11-19T16:30:00'))).toBe('Starts in 1d 2h');
 });
 
 test('when a challenge starts, and how long ago one ended', () => {
-  expect(describeTime(challenge({ state: 'upcoming', startsAt: asBackendStamp(serverNow() + 2 * HOUR + 5 * MINUTE + 1000) }))).toBe('Starts in 2h 5m');
-  expect(describeTime(challenge({ state: 'finished', endsAt: asBackendStamp(serverNow() - 5 * MINUTE) }))).toBe('Ended 5m ago');
+  expect(describeTime(startingAt('2026-11-18T16:35:00'))).toBe('Starts in 2h 5m');
+  expect(describeTime(challenge({ state: 'finished', endsAt: '2026-11-18T14:25:00' }))).toBe('Ended 5m ago');
 });
 
 test('time left is measured from the backend\'s clock, on a tablet whose own clock is nine hours off', () => {
   // The backend's time arrives with every answer. Its stamps are written on the same
   // clock, so "3 hours left" is 3 hours whatever this tablet thinks the time is.
-  noteServerTime({ headers: { get: (name) => (name === 'X-Server-Time' ? asBackendStamp(Date.now() + 9 * HOUR) : null) } });
+  // The tablet says 14:30; the backend says it is 23:30.
+  noteServerTime({ headers: { get: (name) => (name === 'X-Server-Time' ? '2026-11-18T23:30:00' : null) } });
 
-  expect(describeTime(challenge({ state: 'active', endsAt: asBackendStamp(serverNow() + 3 * HOUR + 1000) }))).toBe('3h 0m left');
+  // Ends at 02:30 tomorrow by the backend's clock. Against the tablet's own 14:30 that
+  // would have read "12h 0m left".
+  expect(describeTime(endingAt('2026-11-19T02:30:00'))).toBe('3h 0m left');
 });
 
 // ---------------------------------------------------------------------------
@@ -146,14 +185,21 @@ test('time left is measured from the backend\'s clock, on a tablet whose own clo
 // ---------------------------------------------------------------------------
 
 test('a new form starts now and ends at the end of today, by the backend\'s clock', () => {
-  const now = asBackendStamp(serverNow());
+  // (This used to read the clock once in the test and once in emptyForm, and compare the
+  // two to the minute: it failed if the minute changed between the two readings.)
   const form = emptyForm();
 
   expect(form.measure).toBe('total_sales');
-  expect(form.startsAt).toBe(now.slice(0, 16));
-  expect(form.endsAt).toBe(`${now.slice(0, 10)}T23:59`);
+  expect(form.startsAt).toBe('2026-11-18T14:30');
+  expect(form.endsAt).toBe('2026-11-18T23:59');
   expect(form.name).toBe('');
   expect(form.target).toBe('');
+
+  // "Today" is the backend's day. Where the backend is twelve hours ahead of this tablet
+  // it is already the 19th there, and the form starts and ends on the 19th.
+  noteServerTime({ headers: { get: (name) => (name === 'X-Server-Time' ? '2026-11-19T02:30:00' : null) } });
+
+  expect(emptyForm()).toMatchObject({ startsAt: '2026-11-19T02:30', endsAt: '2026-11-19T23:59' });
 });
 
 test('the request for total sales carries none of the other measures\' fields', () => {

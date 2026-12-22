@@ -201,7 +201,12 @@ test('the kitchen\'s waiting time is measured on the backend\'s clock, not this 
   // own 4:14 used to read as 0 minutes: a ticket twelve minutes old looked brand new and
   // never turned yellow.
   backendClockAheadMs = 3 * 60 * 60 * 1000;
-  const sentMinutesAgoOnTheBackend = (minutes) => asBackendTime(backendNow() - minutes * 60 * 1000);
+  // Half a minute more than asked for, so "12" is 12 and a half minutes ago: 12 MIN with
+  // half a minute to spare either way. The stamp is written from this test's reading of the
+  // backend's clock and read back against the screen's own reading of it (from the header on
+  // the answer), and the two are not taken at the same instant. Exactly 12 minutes would sit
+  // on the edge of 11.
+  const sentMinutesAgoOnTheBackend = (minutes) => asBackendTime(backendNow() - (minutes + 0.5) * 60 * 1000);
   activeOrders = [
     { orderId: 2, tableId: 2, tableNumber: 'W2', isQuickOrder: false, serverName: 'Sarah', items: [
       { ...ticketItem(21, 'Garden Toast', 'fired', 1, 0), sentAt: sentMinutesAgoOnTheBackend(12) }

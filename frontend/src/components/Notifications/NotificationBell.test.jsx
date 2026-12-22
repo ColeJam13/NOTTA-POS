@@ -249,7 +249,8 @@ test('on a tablet set to another time zone than the backend, five minutes ago st
   noteServerTime({ headers: { get: (name) => (name === 'X-Server-Time' ? asBackendStamp(Date.now() + NINE_HOURS) : null) } });
 
   try {
-    renderBell([{ notificationId: 9, kind: 'message', text: 'Fryer is down', fromName: 'Kit', createdAt: asBackendStamp(serverNow() - 5 * 60 * 1000) }]);
+    // Five and a HALF minutes ago: "5m ago" with half a minute to spare either way
+    renderBell([{ notificationId: 9, kind: 'message', text: 'Fryer is down', fromName: 'Kit', createdAt: asBackendStamp(serverNow() - 5.5 * 60 * 1000) }]);
     const panel = await openPanel();
 
     expect(within(panel).getByText('Kit · 5m ago')).toBeInTheDocument();

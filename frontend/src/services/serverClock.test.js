@@ -116,5 +116,7 @@ test('asBackendStamp writes a moment the way the backend writes its stamps: loca
 test('a stamp made with asBackendStamp is read back as the same number of minutes ago, whatever the device clock', () => {
   noteServerTime(answerFromABackend(TWO_HOURS_MS));
 
-  expect(formatTimeAgo(asBackendStamp(serverNow() - 12 * 60 * 1000))).toBe('12m ago');
+  // Twelve and a HALF minutes, for the reason given two tests up: "12m" with half a
+  // minute to spare either way, where exactly twelve sat on the edge of eleven
+  expect(formatTimeAgo(asBackendStamp(serverNow() - 12.5 * 60 * 1000))).toBe('12m ago');
 });

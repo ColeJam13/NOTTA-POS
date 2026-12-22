@@ -45,14 +45,16 @@ const closedCheck = (orderId, tableId, tableNumber, isQuickOrder) => ({
   ]
 });
 
-// An open check: one item waiting on the kitchen, one finished, one still in its edit window. Opened 12 minutes ago.
+// An open check: one item waiting on the kitchen, one finished, one still in its edit window.
+// Opened 12 and a HALF minutes ago, so the card says "12m ago" with half a minute to spare
+// either way (exactly 12 minutes would sit on the edge of 11).
 const activeTable = (tableId, tableNumber, isQuickOrder) => ({
   tableId, tableNumber, isQuickOrder,
   status: 'occupied',
   serverName: 'Sarah',
   itemCount: 3, limboCount: 1, pendingCount: 1, firedCount: 0, completedCount: 1,
   subtotal: 50.0,                                                                 // 16 + 17 + 17
-  openedAt: new Date(Date.now() - 12 * 60 * 1000).toISOString()
+  openedAt: new Date(Date.now() - 12.5 * 60 * 1000).toISOString()
 });
 
 beforeEach(() => {

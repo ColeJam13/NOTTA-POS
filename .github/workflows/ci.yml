@@ -6,6 +6,11 @@
 #       request is opened or updated, and on every push to main.
 # WHY:  A pull request shows a green check or a red X before it is merged, so
 #       broken code is caught without anyone having to run the tests by hand.
+#
+# TWO DATABASES: the owner's laptop runs PostgreSQL 16 and the home server
+#       runs 18. Everything here that touches a database (the backend tests
+#       and the packaged jar) is run once on each, so a migration that only
+#       works on one of them is caught before it reaches the other.
 # ============================================================================
 
 name: CI
@@ -29,8 +34,21 @@ jobs:
   # Backend: Spring Boot unit, controller, and repository tests
   # --------------------------------------------------------------------------
   backend:
-    name: Backend tests (Maven)
+    name: Backend tests (Maven, PostgreSQL ${{ matrix.postgres }})
     runs-on: ubuntu-latest
+
+    # A "matrix" is one job description that GitHub runs once per value in a
+    # list, side by side, each on a machine of its own. This job runs twice:
+    # the whole backend suite on PostgreSQL 16 and again on 18. Running them
+    # side by side means the wait for CI is no longer than before.
+    strategy:
+      # By default GitHub cancels the other runs as soon as one fails. Here the
+      # other one must finish: "fails on 18 and passes on 16" is exactly what
+      # this is for, and it cannot be seen if 16 was cancelled.
+      fail-fast: false
+      matrix:
+        postgres: ['16', '18']
+
     defaults:
       run:
         working-directory: backend
@@ -47,9 +65,15 @@ jobs:
           java-version: '21'
           cache: maven
 
-      # Repository tests use Testcontainers, which starts a real PostgreSQL 16
-      # container. GitHub's Ubuntu runners have Docker pre-installed.
+      # Repository, integration, and migration tests use Testcontainers, which
+      # starts a real PostgreSQL container. GitHub's Ubuntu runners have Docker
+      # pre-installed. Which version it starts is this one setting, read by
+      # testsupport/TestDatabase (16 when it is not set). DatabaseMigrationTest
+      # asks the running database its version and fails if it is not this one,
+      # and prints it, so the log of each run says what it ran on.
       - name: Run backend tests
+        env:
+          NOTTA_TEST_POSTGRES_VERSION: ${{ matrix.postgres }}
         run: mvn -B test
 
   # --------------------------------------------------------------------------
@@ -99,15 +123,22 @@ jobs:
   # an empty database, and checks from the outside that it serves the screens
   # and still guards the API (deploy/smoke-test.sh says exactly what).
   package:
-    name: Packaged build (one jar)
+    name: Packaged build (one jar, PostgreSQL ${{ matrix.postgres }})
     runs-on: ubuntu-latest
+
+    # The same two versions as the backend tests (see "matrix" there): the jar
+    # is started once against an empty PostgreSQL 16 and once against an 18.
+    strategy:
+      fail-fast: false
+      matrix:
+        postgres: ['16', '18']
 
     # A "service" is a container GitHub starts beside the job and removes after
     # it: here, an empty PostgreSQL database for the jar to start against.
     # The password is made up for this throwaway database and guards nothing.
     services:
       postgres:
-        image: postgres:16-alpine
+        image: postgres:${{ matrix.postgres }}-alpine
         env:
           POSTGRES_DB: notta_pos
           POSTGRES_USER: nottauser
@@ -145,8 +176,12 @@ jobs:
         run: ./package.sh
 
       # The app reads the database password from NOTTA_DB_PASSWORD when there is
-      # no application-local.properties (see application.properties)
+      # no application-local.properties (see application.properties).
+      # EXPECT_POSTGRES tells the smoke test which version the jar should find
+      # itself talking to; it reads the answer from the jar's own log and fails
+      # if they differ, so "green on 18" cannot be a run that was really on 16.
       - name: Start the jar and check it works
         env:
           NOTTA_DB_PASSWORD: only-for-this-ci-run
+          EXPECT_POSTGRES: ${{ matrix.postgres }}
         run: ./deploy/smoke-test.sh

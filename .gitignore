@@ -147,3 +147,13 @@ release/
 # Settings for one computer only (database password and the like)
 # ============================================================================
 application-local.properties
+
+# ============================================================================
+# Windows download markers
+# ============================================================================
+# A file copied into WSL from a Windows Downloads folder brings a second file
+# with it, "<name>:Zone.Identifier": Windows' own note that the file came from
+# the internet. It is not part of the project, and a file with a colon in its
+# name cannot be checked out on Windows at all, so one of these in the
+# repository breaks a clone there.
+*:Zone.Identifier

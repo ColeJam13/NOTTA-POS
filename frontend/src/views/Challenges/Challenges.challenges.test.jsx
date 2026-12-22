@@ -19,16 +19,28 @@ import { asBackendStamp, serverNow } from '../../services/serverClock';
  *
  * The fake backend works the same way as in Challenges.test.jsx: global.fetch is
  * replaced with a function that returns canned JSON and records what was asked.
+ *
+ * TIMES IN THESE TESTS: a challenge's start and end are built from "now", and the
+ * screen reads them a moment later, after a request and a drawing. How long that
+ * moment is depends on the machine. So a time a test reads back never sits on an
+ * edge: one read in hours ("Starts in 1d 2h") is half an hour inside its hour, and
+ * one read in minutes ("3h 15m left", "Ended 5m ago") is half a minute inside its
+ * minute. "26 hours and one second from now" failed on CI whenever the screen took
+ * longer to draw than was left of that second, and asBackendStamp drops the
+ * milliseconds, so up to 999 of them were gone before the test began.
  */
 
-const HOUR = 60 * 60 * 1000;
+const MINUTE = 60 * 1000;
+const HOUR = 60 * MINUTE;
 const inHours = (hours) => asBackendStamp(serverNow() + hours * HOUR);
 
 // One person's line in a challenge, in the shape the backend sends (ChallengeView.Participant)
 const person = (staffId, name, progress, fields = {}) =>
   ({ staffId, name, progress, checksClosed: 3, meetsTarget: false, completed: false, awardedAt: null, awardedByName: null, ...fields });
 
-// A challenge in the shape the backend sends (ChallengeView): running, reach $500 in sales, prize $20
+// A challenge in the shape the backend sends (ChallengeView): running, reach $500 in sales, prize $20.
+// It ends in 3.26 hours, which is 3 hours, 15 minutes, and 36 seconds: "3h 15m left", with
+// half a minute to spare before it would read 3h 14m.
 const challenge = (challengeId, name, fields = {}) => ({
   challengeId, name, description: null, measure: 'total_sales', target: 500,
   menuCategory: null, menuItemId: null, menuItemName: null, minChecks: null,
@@ -213,7 +225,8 @@ test('a check average at the target while the challenge runs is ON TRACK, with h
 });
 
 test('finished challenges say whether you completed them, and whether the prize is waiting or awarded', async () => {
-  const ended = { state: 'finished', startsAt: inHours(-30), endsAt: asBackendStamp(serverNow() - 5 * 60 * 1000) };
+  // Ended five and a HALF minutes ago: "5m ago" with half a minute to spare either way
+  const ended = { state: 'finished', startsAt: inHours(-30), endsAt: asBackendStamp(serverNow() - 5.5 * MINUTE) };
   challengesOnBackend = [
     challenge(1, 'Awarded one', { ...ended, participants: [person(7, 'Sarah', 600, { meetsTarget: true, completed: true, awardedAt: inHours(-1), awardedByName: 'Morgan' })] }),
     challenge(2, 'Waiting one', { ...ended, participants: [person(7, 'Sarah', 600, { meetsTarget: true, completed: true })] }),
@@ -236,7 +249,9 @@ test('finished challenges say whether you completed them, and whether the prize 
 test('a challenge set for later is listed as coming up, with when it starts and no progress yet', async () => {
   challengesOnBackend = [
     challenge(1, 'Running', {}),
-    challenge(2, 'Tomorrow', { state: 'upcoming', startsAt: asBackendStamp(serverNow() + 26 * HOUR + 1000), endsAt: inHours(50) })
+    // Starts in 26 and a HALF hours: "1d 2h" until half an hour has gone by. (It was 26 hours
+    // and one second, and read "1d 1h" on any run where the screen was drawn a second late.)
+    challenge(2, 'Tomorrow', { state: 'upcoming', startsAt: inHours(26.5), endsAt: inHours(50) })
   ];
   renderAs(SARAH);
 
