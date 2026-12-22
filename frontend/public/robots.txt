@@ -1,3 +1,5 @@
 # https://www.robotstxt.org/robotstxt.html
+# This is a restaurant's own system, not a website to be found: search engines are asked
+# to leave all of it alone. It is a request, not a lock. What keeps people out is sign-in.
 User-agent: *
-Disallow:
+Disallow: /

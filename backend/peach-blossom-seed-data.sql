@@ -278,6 +278,44 @@ INSERT INTO tables (table_number, section, seat_count, status, server_name, x_po
 ('M8', NULL, 4, 'available', 'Morgan', 1630, 500, 'square', 0, CURRENT_TIMESTAMP);
 
 -- ============================================================================
+-- ID COUNTERS
+-- ============================================================================
+-- The rows above (all but the tables) were given their IDs by this file. PostgreSQL's own
+-- counters, which hand out the ID of the next row, do not notice that and still stand at
+-- 1. Move each one past the highest ID in its table, or the first item added to the menu
+-- would be refused with "duplicate key". Never moves a counter back.
+-- The same block is in db/migration/V10, for databases that were loaded before it was here.
+DO $$
+DECLARE
+    seeded  record;
+    counter text;
+    highest bigint;     -- the highest ID in the table, or 0 if it is empty
+    upcoming bigint;    -- the ID the counter would hand out next, as it stands
+BEGIN
+    FOR seeded IN
+        SELECT * FROM (VALUES
+            ('prep_stations',             'prep_station_id'),
+            ('modifier_groups',           'modifier_group_id'),
+            ('modifiers',                 'modifier_id'),
+            ('menu_items',                'menu_item_id'),
+            ('menu_item_modifier_groups', 'menu_item_modifier_group_id')
+        ) AS list (table_name, id_column)
+    LOOP
+        -- Ask PostgreSQL which counter belongs to the column, rather than guess its name
+        counter := pg_get_serial_sequence(seeded.table_name, seeded.id_column);
+
+        EXECUTE format('SELECT coalesce(max(%I), 0) FROM %I', seeded.id_column, seeded.table_name) INTO highest;
+
+        -- is_called: has last_value been handed out already? If so the next one is one higher.
+        EXECUTE format('SELECT CASE WHEN is_called THEN last_value + 1 ELSE last_value END FROM %s', counter) INTO upcoming;
+
+        -- "false" means: hand out exactly this number next.
+        -- greatest() is what keeps a counter that is already ahead where it is.
+        PERFORM setval(counter, greatest(highest + 1, upcoming), false);
+    END LOOP;
+END $$;
+
+-- ============================================================================
 -- SUMMARY
 -- ============================================================================
 -- 

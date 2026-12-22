@@ -103,3 +103,11 @@ test('the starter kit\'s unused files and package are gone', () => {
   const packages = JSON.parse(readFileSync(join(FRONTEND, 'package.json'), 'utf8'));
   expect(Object.keys({ ...packages.dependencies, ...packages.devDependencies })).not.toContain('web-vitals');
 });
+
+test('robots.txt asks every search engine to stay away from every page', () => {
+  // "Disallow:" with nothing after it means the opposite (everything is allowed), and that
+  // is what the starter kit's file said. The difference is one slash.
+  const lines = readFileSync(inPublic('robots.txt'), 'utf8').split(/\r?\n/).filter(line => line && !line.startsWith('#'));
+
+  expect(lines).toEqual(['User-agent: *', 'Disallow: /']);
+});

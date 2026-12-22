@@ -4,11 +4,14 @@
 # ============================================================================
 # WHAT: Starts the packaged jar (the one ./package.sh makes) the way the test
 #       host starts it, as one program, and checks from the outside that it
-#       does the four things a package must do:
+#       does what a package must do:
 #         1. hand the sign-in page to someone who is not signed in
 #         2. hand over the script that page names, marked "keep for a year"
 #         3. still refuse the API to someone who is not signed in
 #         4. accept the first manager's PIN, and say it must be changed
+#         5. send the script, the stylesheet, and the API's answers compressed
+#         6. ask search engines to stay away
+#         7. do all of that without writing its database queries to the log
 #       Then it stops the jar.
 #
 # WHY:  A "smoke test" is the quick check that a thing switches on at all,
@@ -113,6 +116,39 @@ if printf '%s' "$BODY" | grep -q '"token"' && printf '%s' "$BODY" | grep -q '"mu
     pass "the first manager can sign in, and must choose a new PIN"
 else
     miss "signing in with the starter PIN did not answer with a token and mustChangePin (is the database empty?)"
+fi
+
+# 5. Compression: a browser says "Accept-Encoding: gzip", and the answer says it was used.
+# --compressed is NOT used: curl would then undo it silently, and this looks for the header.
+# is_compressed <what it is> <curl arguments...>
+is_compressed() {
+    local what="$1"; shift
+    if curl -s -o /dev/null -D - -H 'Accept-Encoding: gzip' "$@" | tr -d '\r' | grep -qi '^content-encoding: *gzip'; then
+        pass "${what} is sent compressed"
+    else
+        miss "${what} was not sent compressed (no Content-Encoding: gzip)"
+    fi
+}
+STYLE_PATH="$(grep -o '/assets/[^"]*\.css' "${WORK_DIR}/index.html" | head -n 1)"
+is_compressed "the app's script" "${APP}${SCRIPT_PATH}"
+is_compressed "the app's stylesheet" "${APP}${STYLE_PATH}"
+is_compressed "an answer from the API (JSON)" -X POST "${APP}/api/staff/sign-in" -H 'Content-Type: application/json' -d '{"pin":"1234"}'
+
+# 6. Search engines are asked to stay away from every page ("Disallow:" alone would allow all)
+if curl -s "${APP}/robots.txt" | tr -d '\r' | grep -qx 'Disallow: /'; then
+    pass "robots.txt asks search engines to stay away"
+else
+    miss "robots.txt does not say \"Disallow: /\""
+fi
+
+# 7. The log holds no queries. By now the app has run plenty: starting, signing in, and the
+# task that looks for expired edit windows, which runs every second from the fifth on.
+sleep 7
+QUERIES="$(grep -cE '^Hibernate:|org\.hibernate\.SQL|org\.hibernate\.orm\.jdbc\.bind' "$LOG")"
+if [ "$QUERIES" = "0" ]; then
+    pass "the log holds no database queries"
+else
+    miss "the log holds ${QUERIES} lines of database queries (an idle server would add more every second)"
 fi
 
 echo ""

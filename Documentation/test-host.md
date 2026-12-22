@@ -127,7 +127,7 @@ $env:PGCLIENTENCODING = 'UTF8'
 & "C:\Program Files\PostgreSQL\16\bin\psql.exe" -U nottauser -d notta_pos -f peach-blossom-seed-data.sql
 ```
 
-It asks for the password from step 3 and prints a line for each group of rows it adds (`INSERT 0 2`, and so on). Reload the browser: the Floor Map now has tables and the order screen has a menu.
+It asks for the password from step 3 and prints a line for each group of rows it adds (`INSERT 0 2`, and so on), and `DO` at the end. Reload the browser: the Floor Map now has tables and the order screen has a menu.
 
 Do this once. Run again, it stops with "duplicate key" errors and adds nothing.
 

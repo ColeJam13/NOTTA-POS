@@ -8,13 +8,17 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.sql.Connection;
 import java.sql.DriverManager;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Properties;
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -81,6 +85,17 @@ class DatabaseMigrationTest {
                 .dataSource(jdbcUrl, "test", "test")
                 .baselineOnMigrate(baselineOnMigrate)
                 .baselineVersion(baselineVersion)
+                .load()
+                .migrate();
+    }
+
+    // Run Flyway only as far as one version: a database as an earlier release left it
+    private void migrateOnlyTo(String jdbcUrl, String version) {
+        Flyway.configure()
+                .dataSource(jdbcUrl, "test", "test")
+                .baselineOnMigrate(baselineOnMigrate)
+                .baselineVersion(baselineVersion)
+                .target(version)
                 .load()
                 .migrate();
     }
@@ -568,5 +583,143 @@ class DatabaseMigrationTest {
                 + "WHERE table_name = 'challenges' AND column_name = 'ends_at'"));
         assertEquals("timestamp with time zone", value(jdbcUrl, "SELECT data_type FROM information_schema.columns "
                 + "WHERE table_name = 'challenge_awards' AND column_name = 'awarded_at'"));
+    }
+
+    // ------------------------------------------------------------------
+    // V10 and the seed file: the counters that hand out IDs
+    // ------------------------------------------------------------------
+    // PostgreSQL gives a new row its ID from a counter (a "sequence"). A row inserted WITH an
+    // ID, as the seed file does in five tables, does not move the counter. The counter then
+    // hands out 1, which is taken, and the insert fails with "duplicate key".
+
+    // The five tables the seed file fills with IDs of its own: table name -> its ID column
+    private static final Map<String, String> TABLES_SEEDED_WITH_IDS = new LinkedHashMap<>();
+    // For each, an insert that leaves the ID to the counter, as the app does
+    private static final Map<String, String> ONE_NEW_ROW = new LinkedHashMap<>();
+    static {
+        TABLES_SEEDED_WITH_IDS.put("prep_stations", "prep_station_id");
+        TABLES_SEEDED_WITH_IDS.put("modifier_groups", "modifier_group_id");
+        TABLES_SEEDED_WITH_IDS.put("modifiers", "modifier_id");
+        TABLES_SEEDED_WITH_IDS.put("menu_items", "menu_item_id");
+        TABLES_SEEDED_WITH_IDS.put("menu_item_modifier_groups", "menu_item_modifier_group_id");
+
+        ONE_NEW_ROW.put("prep_stations", "INSERT INTO prep_stations (name, is_active, created_at) VALUES ('Patio', true, now())");
+        ONE_NEW_ROW.put("modifier_groups", "INSERT INTO modifier_groups (name, is_required, max_selections, is_active, created_at) "
+                + "VALUES ('Sauce', false, 1, true, now())");
+        ONE_NEW_ROW.put("modifiers", "INSERT INTO modifiers (modifier_group_id, name, price_adjustment, is_active, created_at) "
+                + "VALUES (1, 'Ketchup', 0, true, now())");
+        ONE_NEW_ROW.put("menu_items", "INSERT INTO menu_items (name, price, category, is_active, created_at) "
+                + "VALUES ('Soup', 8.00, 'Savory', true, now())");
+        ONE_NEW_ROW.put("menu_item_modifier_groups", "INSERT INTO menu_item_modifier_groups (menu_item_id, modifier_group_id, created_at) "
+                + "VALUES (1, 1, now())");
+    }
+
+    // Load the demo restaurant, the way the guide says to: the whole file, after the first start
+    private void loadSeedFile(String jdbcUrl) throws SQLException, IOException {
+        run(jdbcUrl, Files.readString(Path.of("peach-blossom-seed-data.sql"), StandardCharsets.UTF_8));     // Tests run in backend/
+    }
+
+    // Put the five counters back to "never used", which is how the seed file used to leave them
+    private void forgetCounters(String jdbcUrl) throws SQLException {
+        for (String table : TABLES_SEEDED_WITH_IDS.keySet()) {
+            run(jdbcUrl, "ALTER SEQUENCE " + counterOf(jdbcUrl, table) + " RESTART WITH 1");
+        }
+    }
+
+    // The name of a table's counter
+    private String counterOf(String jdbcUrl, String table) throws SQLException {
+        return value(jdbcUrl, "SELECT pg_get_serial_sequence('" + table + "', '" + TABLES_SEEDED_WITH_IDS.get(table) + "')");
+    }
+
+    private long highestId(String jdbcUrl, String table) throws SQLException {
+        return Long.parseLong(value(jdbcUrl, "SELECT coalesce(max(" + TABLES_SEEDED_WITH_IDS.get(table) + "), 0) FROM " + table));
+    }
+
+    // Add one row to each of the five tables. Returns what happened to each, so that one
+    // failure does not hide the other four: the new row's ID, or the database's refusal.
+    private Map<String, String> addOneRowToEach(String jdbcUrl) throws SQLException {
+        Map<String, String> outcome = new LinkedHashMap<>();
+        for (String table : TABLES_SEEDED_WITH_IDS.keySet()) {
+            try {
+                run(jdbcUrl, ONE_NEW_ROW.get(table));
+                outcome.put(table, String.valueOf(highestId(jdbcUrl, table)));
+            } catch (SQLException refused) {
+                outcome.put(table, refused.getMessage().lines().findFirst().orElse("refused"));
+            }
+        }
+        return outcome;
+    }
+
+    @Test
+    void testSeedFile_ANewRowInEachTableItFills_ShouldGetTheNextFreeId() throws Exception {
+        // WHAT: Load the demo data into a new database, then add a row to each of the five tables
+        // WHY: On a new database the migrations run before the seed file is loaded, so V10 finds
+        //      nothing to fix. The seed file has to leave the counters right by itself.
+
+        // Given
+        String jdbcUrl = newDatabase("seeded_new");
+        migrate(jdbcUrl);
+        loadSeedFile(jdbcUrl);
+
+        // When & Then - one past the highest ID the file wrote
+        assertEquals(Map.of("prep_stations", "3", "modifier_groups", "9", "modifiers", "34",
+                "menu_items", "53", "menu_item_modifier_groups", "15"), addOneRowToEach(jdbcUrl));
+    }
+
+    @Test
+    void testV10_ADatabaseThatAlreadyHoldsTheDemoData_ShouldHaveItsCountersMoved() throws Exception {
+        // WHAT: Update a database that was seeded by the old file (the owner's laptop and server)
+        // WHY: The file is never loaded there again, so only a migration can put it right
+
+        // Given - the last version before V10, with the demo data and counters that never moved
+        String jdbcUrl = newDatabase("seeded_before_v10");
+        migrateOnlyTo(jdbcUrl, "9");
+        loadSeedFile(jdbcUrl);
+        forgetCounters(jdbcUrl);
+
+        // When
+        migrate(jdbcUrl);
+
+        // Then
+        assertEquals(Map.of("prep_stations", "3", "modifier_groups", "9", "modifiers", "34",
+                "menu_items", "53", "menu_item_modifier_groups", "15"), addOneRowToEach(jdbcUrl));
+    }
+
+    @Test
+    void testV10_AnEmptyDatabase_ShouldStillStartAtOne() throws Exception {
+        // WHAT: V10 on a database with no rows, which is every new one
+        // WHY: "One past the highest ID" has no answer in an empty table
+
+        // Given
+        String jdbcUrl = newDatabase("empty_v10");
+
+        // When
+        migrate(jdbcUrl);
+
+        // Then
+        assertEquals(Map.of("prep_stations", "1", "modifier_groups", "1", "modifiers", "1",
+                "menu_items", "1", "menu_item_modifier_groups", "1"), addOneRowToEach(jdbcUrl));
+    }
+
+    @Test
+    void testV10_ACounterThatIsAlreadyAhead_ShouldNotMoveBack() throws Exception {
+        // WHAT: V10 on a database whose counters are past the highest ID
+        // WHY: That is normal: rows were added and later deleted. Moving back would hand out an ID
+        //      a deleted row once had, and an old order could then point at the wrong menu item.
+
+        // Given - the demo data, and counters that have handed out 500
+        String jdbcUrl = newDatabase("ahead_v10");
+        migrateOnlyTo(jdbcUrl, "9");
+        loadSeedFile(jdbcUrl);
+        for (String table : TABLES_SEEDED_WITH_IDS.keySet()) {
+            run(jdbcUrl, "SELECT setval('" + counterOf(jdbcUrl, table) + "', 500)");
+        }
+
+        // When
+        migrate(jdbcUrl);
+
+        // Then - 501 is next, as it would have been without V10
+        assertEquals(Map.of("prep_stations", "501", "modifier_groups", "501", "modifiers", "501",
+                "menu_items", "501", "menu_item_modifier_groups", "501"), addOneRowToEach(jdbcUrl));
     }
 }

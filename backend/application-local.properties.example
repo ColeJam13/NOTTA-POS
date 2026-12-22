@@ -11,3 +11,15 @@
 
 # The password of the PostgreSQL user the app connects as (nottauser)
 spring.datasource.password=put-your-database-password-here
+
+# ----------------------------------------------------------------------------
+# Seeing the database queries (for development)
+# ----------------------------------------------------------------------------
+# Off unless you remove the "#" from the first line below. Each query is then written to
+# the log as the app runs it. Expect a lot: one task alone runs a query every second.
+#logging.level.org.hibernate.SQL=DEBUG
+
+# This one adds the VALUES that go into each query (the "?" marks). Switch it off again
+# when you are done, and leave it off on a server: the values include everything people
+# type and the hashes of their PINs.
+#logging.level.org.hibernate.orm.jdbc.bind=TRACE
