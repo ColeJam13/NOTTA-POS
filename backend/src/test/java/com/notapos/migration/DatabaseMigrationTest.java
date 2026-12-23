@@ -745,4 +745,181 @@ class DatabaseMigrationTest {
         assertEquals(Map.of("prep_stations", "501", "modifier_groups", "501", "modifiers", "501",
                 "menu_items", "501", "menu_item_modifier_groups", "501"), addOneRowToEach(jdbcUrl));
     }
+
+    // ------------------------------------------------------------------
+    // V11: indexes for the queries that run all day
+    // ------------------------------------------------------------------
+    // An index is a sorted list the database keeps beside a table, so that it can go
+    // straight to the rows with a given value ("the items of order 812") where it would
+    // otherwise read the whole table to find them. Hibernate only checks columns
+    // (ddl-auto=validate) and would not notice an index that was missing, renamed, or on
+    // the wrong columns; these tests are what notices.
+
+    // The five indexes V11 adds: each one's name, and how the database itself describes it.
+    // "btree" is PostgreSQL's ordinary kind of index. None of them has a WHERE (which would
+    // make it a "partial" index, holding only some rows): see the migration for why the
+    // edit-window one in particular must not.
+    private static final Map<String, String> V11_INDEXES = new LinkedHashMap<>();
+    static {
+        V11_INDEXES.put("order_items_order_id",
+                "CREATE INDEX order_items_order_id ON public.order_items USING btree (order_id)");
+        V11_INDEXES.put("order_items_is_locked_delay_expires_at",
+                "CREATE INDEX order_items_is_locked_delay_expires_at ON public.order_items USING btree (is_locked, delay_expires_at)");
+        V11_INDEXES.put("payments_order_id",
+                "CREATE INDEX payments_order_id ON public.payments USING btree (order_id)");
+        V11_INDEXES.put("order_item_modifiers_order_item_id",
+                "CREATE INDEX order_item_modifiers_order_item_id ON public.order_item_modifiers USING btree (order_item_id)");
+        V11_INDEXES.put("orders_status_closed_at",
+                "CREATE INDEX orders_status_closed_at ON public.orders USING btree (status, closed_at)");
+    }
+
+    // Every index in the database: its name -> how the database describes it. (pg_indexes
+    // is PostgreSQL's own list. Flyway's bookkeeping table is left out.)
+    private Map<String, String> indexesOf(String jdbcUrl) throws SQLException {
+        Map<String, String> indexes = new LinkedHashMap<>();
+        try (Connection connection = DriverManager.getConnection(jdbcUrl, "test", "test");
+             Statement statement = connection.createStatement();
+             ResultSet result = statement.executeQuery("SELECT indexname, indexdef FROM pg_indexes "
+                     + "WHERE schemaname = 'public' AND tablename <> 'flyway_schema_history' ORDER BY indexname")) {
+            while (result.next()) {
+                indexes.put(result.getString(1), result.getString(2));
+            }
+        }
+        return indexes;
+    }
+
+    private void assertHasTheV11Indexes(String jdbcUrl) throws SQLException {
+        Map<String, String> indexes = indexesOf(jdbcUrl);
+        for (Map.Entry<String, String> expected : V11_INDEXES.entrySet()) {
+            assertEquals(expected.getValue(), indexes.get(expected.getKey()), "index " + expected.getKey());
+        }
+    }
+
+    @Test
+    void testV11_ABrandNewDatabase_ShouldHaveTheFiveIndexes() throws Exception {
+        // WHAT: Test that the five indexes exist after the migrations run, on exactly the
+        //       columns the queries filter by, in that order
+        // WHY: Without them, finding one order's items means reading every item the
+        //      restaurant has ever sold, and the task that locks expired items does that
+        //      once a second for as long as the backend is up.
+
+        // Given
+        String jdbcUrl = newDatabase("v11_brand_new");
+
+        // When
+        migrate(jdbcUrl);
+
+        // Then
+        assertHasTheV11Indexes(jdbcUrl);
+    }
+
+    @Test
+    void testV11_ADatabaseThatAlreadyHoldsChecks_ShouldGetTheIndexesAndKeepEveryRow() throws Exception {
+        // WHAT: Test V11 against a database as the previous release left it, with a paid
+        //       check in it: the owner's laptop and the home server
+        // WHY: An index is built from the rows already there. It must come out right on a
+        //      table with data, and adding it must not change a single row.
+
+        // Given - a database at V10, holding one paid check: two items, a modifier, a payment
+        String jdbcUrl = newDatabase("v11_with_checks");
+        migrateOnlyTo(jdbcUrl, "10");
+        run(jdbcUrl, "INSERT INTO tables (table_number, seat_count, status, created_at) VALUES ('W1', 2, 'available', now())");
+        run(jdbcUrl, "INSERT INTO menu_items (name, price, category, is_active, created_at) VALUES ('Chicken Cutty', 17.00, 'Savory', true, now())");
+        run(jdbcUrl, "INSERT INTO orders (table_id, order_type, status, server_name, subtotal, tax, total, created_at, closed_at) "
+                + "VALUES (1, 'dine_in', 'closed', 'CJ', 34.00, 1.02, 35.02, now() - interval '1 hour', now())");
+        run(jdbcUrl, "INSERT INTO order_items (order_id, menu_item_id, quantity, price, status, delay_seconds, is_locked, delay_expires_at, created_at) "
+                + "VALUES (1, 1, 1, 17.00, 'completed', 15, true, now() - interval '50 minutes', now()), "
+                + "(1, 1, 1, 17.00, 'completed', 15, true, now() - interval '50 minutes', now())");
+        run(jdbcUrl, "INSERT INTO order_item_modifiers (order_item_id, modifier_id, price_adjustment, created_at) VALUES (1, 8, 0, now())");
+        run(jdbcUrl, "INSERT INTO payments (order_id, amount, tip_amount, payment_method, status, created_at) "
+                + "VALUES (1, 35.02, 6.00, 'cash', 'completed', now())");
+        String rowsBefore = String.join(",", rowCounts(jdbcUrl));
+        assertNull(indexesOf(jdbcUrl).get("order_items_order_id"), "the database at V10 should not have the index yet");
+
+        // When
+        migrate(jdbcUrl);
+
+        // Then - the indexes are there, and so is every row
+        assertHasTheV11Indexes(jdbcUrl);
+        assertEquals(rowsBefore, String.join(",", rowCounts(jdbcUrl)));
+        assertEquals("2|1|1|1|", rowsBefore.replace(",", "|") + "|");
+        // And a row can still be found through each new index's column
+        assertEquals("2", value(jdbcUrl, "SELECT count(*) FROM order_items WHERE order_id = 1"));
+        assertEquals("1", value(jdbcUrl, "SELECT count(*) FROM payments WHERE order_id = 1"));
+        assertEquals("1", value(jdbcUrl, "SELECT count(*) FROM order_item_modifiers WHERE order_item_id = 1"));
+        assertEquals("1", value(jdbcUrl, "SELECT count(*) FROM orders WHERE status = 'closed' AND closed_at <= now()"));
+    }
+
+    // How many rows the four tables V11 indexes hold: items, modifiers, payments, orders
+    private List<String> rowCounts(String jdbcUrl) throws SQLException {
+        List<String> counts = new ArrayList<>();
+        for (String table : List.of("order_items", "order_item_modifiers", "payments", "orders")) {
+            counts.add(value(jdbcUrl, "SELECT count(*) FROM " + table));
+        }
+        return counts;
+    }
+
+    @Test
+    void testV11_BothKindsOfDatabase_ShouldEndUpWithTheSameIndexes() throws Exception {
+        // WHAT: Test that a database from before Flyway and a brand-new one hold exactly the
+        //       same indexes after migrating, the five from V11 among them
+        // WHY: testBothKindsOfDatabase_ShouldEndUpWithTheSameStructure compares columns and
+        //      cannot see an index. Two databases that differ in an index give the same
+        //      answers at very different speeds, which is the hardest kind of difference
+        //      to notice.
+
+        // Given
+        String existing = databaseFromBeforeFlyway("v11_compare_existing");
+        String brandNew = newDatabase("v11_compare_brand_new");
+
+        // When
+        migrate(existing);
+        migrate(brandNew);
+
+        // Then
+        assertHasTheV11Indexes(existing);
+        assertEquals(indexesOf(brandNew), indexesOf(existing));
+    }
+
+    @Test
+    void testV11_TheEditWindowQuery_ShouldGoThroughItsIndexOnceTheTableHasGrown() throws Exception {
+        // WHAT: Fill order_items with 20,000 rows, of which five are still in their edit
+        //       window, and ask the database HOW it would run the query that looks for
+        //       expired, unlocked items
+        // WHY: That query (OrderItemRepository.findExpiredUnlockedItems) runs once a second
+        //      for as long as the backend is up, and nearly every row it passes over is a
+        //      locked item from a check paid long ago. An index that exists but is not the
+        //      one this query can use would pass the tests above and change nothing.
+        //
+        // EXPLAIN makes PostgreSQL answer with its plan for a query in place of the rows:
+        // "Seq Scan" means it reads the whole table, "Index Scan" or "Bitmap Index Scan"
+        // that it goes through an index, which it names.
+
+        // Given - 20,000 locked items whose windows closed long ago, and five still open.
+        // generate_series(1, 20000) is the numbers 1 to 20000, one row each.
+        String jdbcUrl = newDatabase("v11_edit_window");
+        migrate(jdbcUrl);
+        String insert = "INSERT INTO order_items (order_id, menu_item_id, quantity, price, status, delay_seconds, is_locked, delay_expires_at, created_at) ";
+        run(jdbcUrl, insert + "SELECT n / 5 + 1, 1, 1, 10.00, 'completed', 15, true, now() - interval '1 day' - n * interval '1 minute', now() "
+                + "FROM generate_series(1, 20000) AS n");
+        run(jdbcUrl, insert + "SELECT 5000 + n, 1, 1, 10.00, 'limbo', 15, false, now() + interval '10 seconds', now() "
+                + "FROM generate_series(1, 5) AS n");
+        // ANALYZE makes the database count what is in the table. Its plans are chosen from
+        // those counts, and it has not had time to take them by itself.
+        run(jdbcUrl, "ANALYZE order_items");
+
+        // When - the query as Hibernate writes it, with the values the scheduled task passes
+        String plan = String.join("\n", rows(jdbcUrl, "EXPLAIN SELECT * FROM order_items "
+                + "WHERE delay_expires_at <= now() AND is_locked = false"));
+
+        // Then
+        assertTrue(plan.contains("order_items_is_locked_delay_expires_at"), "the plan does not use the index:\n" + plan);
+        assertFalse(plan.contains("Seq Scan"), "the plan still reads the whole table:\n" + plan);
+
+        // And the same for one check's items, the lookup behind opening, sending, and paying
+        String itemsOfOneCheck = String.join("\n", rows(jdbcUrl, "EXPLAIN SELECT * FROM order_items "
+                + "WHERE order_id = 812 ORDER BY ring_in_position, order_item_id"));
+        assertTrue(itemsOfOneCheck.contains("order_items_order_id"), "the plan does not use the index:\n" + itemsOfOneCheck);
+        assertFalse(itemsOfOneCheck.contains("Seq Scan"), "the plan still reads the whole table:\n" + itemsOfOneCheck);
+    }
 }
