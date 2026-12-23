@@ -1,16 +1,18 @@
 # ============================================================================
 # NOTTA-POS Continuous Integration
 # ============================================================================
-# WHAT: Runs the backend test suite, a frontend lint + build + test, and a
-#       check of the packaged jar on GitHub's servers every time a pull
-#       request is opened or updated, and on every push to main.
+# WHAT: Runs the backend test suite, a frontend lint + build + test, a check
+#       of the packaged jar, and the tests of the Linux server scripts on
+#       GitHub's servers every time a pull request is opened or updated, and
+#       on every push to main.
 # WHY:  A pull request shows a green check or a red X before it is merged, so
 #       broken code is caught without anyone having to run the tests by hand.
 #
 # TWO DATABASES: the owner's laptop runs PostgreSQL 16 and the home server
-#       runs 18. Everything here that touches a database (the backend tests
-#       and the packaged jar) is run once on each, so a migration that only
-#       works on one of them is caught before it reaches the other.
+#       runs 18. Everything here that touches a database (the backend tests,
+#       the packaged jar, and the Linux scripts) is run once on each, so a
+#       migration that only works on one of them is caught before it reaches
+#       the other.
 # ============================================================================
 
 name: CI
@@ -185,3 +187,24 @@ jobs:
           NOTTA_DB_PASSWORD: only-for-this-ci-run
           EXPECT_POSTGRES: ${{ matrix.postgres }}
         run: ./deploy/smoke-test.sh
+
+  # --------------------------------------------------------------------------
+  # Linux scripts: the backup and the manager's new PIN (deploy/linux)
+  # --------------------------------------------------------------------------
+  # These run on a server at night or on a bad day, with nobody watching, so they
+  # are tried here first: against a real database in a container that the script
+  # starts and removes. It also proves that a backup can be put back.
+  linux:
+    name: Linux scripts (PostgreSQL ${{ matrix.postgres }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        postgres: ['16', '18']
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v4
+
+      # GitHub's Ubuntu runners have Docker and shellcheck already
+      - name: Test the scripts
+        run: ./deploy/linux-test.sh ${{ matrix.postgres }}

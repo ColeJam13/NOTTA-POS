@@ -1,6 +1,6 @@
 # Running NOTTA-POS on a test host
 
-How to put the app on one Windows machine at home and use it from phones and tablets on the same Wi-Fi. Written for a machine with nothing installed, one step at a time.
+How to put the app on one Windows machine at home and use it from phones and tablets on the same Wi-Fi. Written for a machine with nothing installed, one step at a time. (For a Linux server, see `linux-host.md`.)
 
 On that machine the app is **one file**, `notta-pos.jar`. It holds the backend and the screens together, so there is one program to start and one address to open: `http://<the machine's address>:8080`. It needs two things installed beside it: Java (to run the file) and PostgreSQL (the database).
 
@@ -49,6 +49,7 @@ In the folder:
 | `application-local.properties.example` | The settings file to copy and fill in (step 4) |
 | `peach-blossom-seed-data.sql` | The demo restaurant's menu and tables (step 6) |
 | `test-host.md` | This guide |
+| `linux-host.md`, and the folder `linux` | The guide and the files for a Linux server; not used on Windows |
 | `VERSION.txt` | When the package was made and from which commit |
 
 Get `notta-pos.zip` to the Windows machine any way you like (a USB stick, a shared folder). If the development machine is WSL on a Windows PC, this copies it to that PC's desktop:
@@ -175,7 +176,7 @@ The screens staff use during service have a layout for a phone held upright (ste
 3. Unzip the new package and copy its files over the old ones in `C:\notta-pos`. Your `application-local.properties`, `backups`, and `logs` are not in the package, so they are left alone.
 4. Start the app. If the new version changed the database's tables, it applies the changes during this first start (`Migrating schema ...` in the window), before anything else.
 
-Do not go back to an older `notta-pos.jar` after a newer one has run. The older app checks the tables against what it expects and refuses to start when they are newer. The way back is the backup from step 1 together with the older package.
+Do not go back to an older `notta-pos.jar` after a newer one has run. The older app refuses to start only if something it needs is missing from the tables; otherwise it starts, with nothing but a warning in the log, on a database it was not made for. The way back is the backup from step 1 together with the older package.
 
 ## Backing up, and putting a backup back
 

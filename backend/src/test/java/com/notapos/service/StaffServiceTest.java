@@ -110,6 +110,21 @@ class StaffServiceTest {
     }
 
     @Test
+    void testSignIn_WithAPinSetByTheServerScript_ShouldWork() {
+        // WHAT: Test signing in with a PIN whose hash was made by deploy/linux/set-manager-pin.sh
+        // WHY: That script is the way back in when the only manager has forgotten their PIN. It
+        //      makes the hash itself (with Perl), so it and this service must agree on the kind.
+        //      If PINs are ever stored another way, this fails, and the script must change too.
+
+        // Given - this is what the script wrote for PIN 7777
+        morgan.setPinHash("$2a$06$NpAwr38oW12WlPJnRIEI9eM.WRsP10qa3R/6s59HD8S2QBrxalzI.");
+        when(staffRepository.findByIsActive(true)).thenReturn(List.of(sarah, morgan));
+
+        // When & Then
+        assertEquals("Morgan", staffService.signIn("7777", BAR).staff().name());
+    }
+
+    @Test
     void testSignIn_WithAPinNobodyHas_ShouldThrowAndStartNoSession() {
         // WHAT: Test signing in with a wrong PIN
         // WHY: Becomes a 401; the PIN pad says "PIN not recognized"

@@ -1,0 +1,19 @@
+# ============================================================================
+# When the nightly backup runs      /etc/systemd/system/notta-backup.timer
+# ============================================================================
+# A timer starts the service of the same name (notta-backup.service).
+# To see when it last ran and runs next:  systemctl list-timers notta-backup
+# ============================================================================
+
+[Unit]
+Description=Back up the NOTTA-POS database every night
+
+[Timer]
+# Half past four in the morning by the restaurant's clock, when nobody is ordering.
+# The zone is written out because the server's own clock is on UTC
+OnCalendar=*-*-* 04:30:00 America/New_York
+# If the machine was off at that time, make the backup soon after it is next on
+Persistent=true
+
+[Install]
+WantedBy=timers.target

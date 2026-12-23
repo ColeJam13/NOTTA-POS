@@ -3,3 +3,9 @@
 # to check them out that way everywhere. (package.sh also converts the Windows
 # scripts when it copies them, so a package is right even from an old checkout.)
 *.cmd text eol=crlf
+
+# The Linux files must keep Linux line endings (LF alone), also when they are checked
+# out on Windows: with a CR at the end of its first line, a script does not start on
+# Linux at all ("bad interpreter").
+deploy/linux/* text eol=lf
+deploy/*.sh text eol=lf
