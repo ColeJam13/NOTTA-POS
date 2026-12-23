@@ -53,7 +53,8 @@ const MODIFIER_GROUPS = [
 let calls;            // e.g. ['GET /api/menu-items', 'POST /api/orders']
 let requests;         // the same calls with their JSON bodies: [{ method, path, body }]
 let nextOrderItemId;  // fake auto-increment ID for created order items
-let existingOrders;   // what GET /api/orders?tableId=... returns
+let existingOrders;   // every order the table has ever had, paid ones included. The backend sends only the open one when asked for it.
+let ordersDownloaded; // how many orders the fake backend has sent to the screen, all answers together
 let existingItems;    // what GET /api/order-items/order/{id} returns
 let existingItemModifiers;  // what GET /api/order-item-modifiers/order/{id} returns
 let editWindowMs;     // how far in the future the fake backend says the edit window closes
@@ -105,6 +106,7 @@ beforeEach(() => {
   nextOrderItemId = 100;
   requests = [];
   existingOrders = [];
+  ordersDownloaded = 0;
   existingItems = [];
   existingItemModifiers = [];
   editWindowMs = 16000;
@@ -137,7 +139,14 @@ beforeEach(() => {
       return jsonResponse({ tableId: 9, status: 'available', ...body }, 201);
     }
     if (method === 'PUT' && path.startsWith('/api/tables/')) return jsonResponse({});
-    if (method === 'GET' && path.startsWith('/api/orders?tableId=')) return jsonResponse(existingOrders);
+    // A table's orders. Like the real backend: with ?status=open only the open one, and
+    // through the other two addresses every order the table has ever had.
+    if (method === 'GET' && (path.startsWith('/api/orders/table/') || path.startsWith('/api/orders?tableId='))) {
+      const onlyOpen = path.startsWith('/api/orders/table/') && path.endsWith('?status=open');
+      const answer = onlyOpen ? existingOrders.filter(order => order.status === 'open') : existingOrders;
+      ordersDownloaded += answer.length;
+      return jsonResponse(answer);
+    }
     if (method === 'POST' && path === '/api/orders') return jsonResponse({ orderId: 77, ...body }, 201);
     if (method === 'GET' && path.startsWith('/api/order-items/order/')) return jsonResponse(existingItems);
     if (method === 'GET' && path.startsWith('/api/order-item-modifiers/order/')) {
@@ -711,6 +720,49 @@ test('opening a table asks the backend for its open order even when the table lo
 
   expect(await within(orderList(container)).findByText('Chicken Cutty')).toBeInTheDocument();
   expect(screen.getByText('All items sent to prep station')).toBeInTheDocument();
+});
+
+test('opening a table downloads its open order and none of the checks it has had before', async () => {
+  // W3 has been seated 300 times. Paid checks are never removed, so the screen used to
+  // download all of them, every time the table was tapped, and throw away all but one:
+  // more with every check taken, for as long as the restaurant is open.
+  const paidBefore = Array.from({ length: 300 }, (_, i) => ({ orderId: 1000 + i, tableId: 3, status: 'closed' }));
+  existingOrders = [...paidBefore, { orderId: 77, tableId: 3, status: 'open' }];
+  existingItems = [{ orderItemId: 50, menuItemId: 1, price: 17.0, quantity: 1, status: 'fired' }];
+
+  const { container } = await renderScreen({ tableId: 3, tableNumber: 'W3', status: 'occupied' });
+
+  // The open check is on the screen...
+  expect(await within(orderList(container)).findByText('Chicken Cutty')).toBeInTheDocument();
+  expect(calls).toContain('GET /api/order-items/order/77');
+  // ...and it is the only order that was sent
+  expect(ordersDownloaded).toBe(1);
+});
+
+test('a table whose checks are all paid opens empty, with nothing downloaded', async () => {
+  existingOrders = [{ orderId: 60, tableId: 3, status: 'closed' }, { orderId: 61, tableId: 3, status: 'closed' }];
+  existingItems = [{ orderItemId: 40, menuItemId: 1, price: 17.0, quantity: 1, status: 'completed' }];
+
+  const { container } = await renderScreen({ tableId: 3, tableNumber: 'W3', status: 'available' });
+  await waitFor(() => expect(calls.some(call => call.startsWith('GET /api/orders'))).toBe(true));
+
+  expect(within(orderList(container)).queryByText('Chicken Cutty')).not.toBeInTheDocument();
+  expect(calls.filter(call => call.startsWith('GET /api/order-items/'))).toEqual([]);     // No paid check's items were asked for
+  expect(ordersDownloaded).toBe(0);
+});
+
+test('when the open order cannot be loaded, the failure is reported and nothing of it is shown', async () => {
+  const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+  existingOrders = [{ orderId: 77, tableId: 3, status: 'open' }];
+  const answerAsUsual = global.fetch;
+  global.fetch = vi.fn(async (url, options) =>
+    (url.includes('/api/orders') ? jsonResponse({ message: 'Something went wrong' }, 500) : answerAsUsual(url, options)));
+
+  const { container } = await renderScreen({ tableId: 3, tableNumber: 'W3', status: 'occupied' });
+
+  await waitFor(() => expect(errorSpy).toHaveBeenCalledWith('Error loading order:',
+    expect.objectContaining({ message: expect.stringContaining('failed with status 500') })));
+  expect(orderList(container).querySelectorAll('.order-item')).toHaveLength(0);
 });
 
 test('reopening a table during its edit window picks the countdown back up', async () => {

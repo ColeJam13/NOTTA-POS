@@ -93,7 +93,7 @@ beforeEach(() => {
     }
     if (path === '/api/menu-items') return json([{ menuItemId: 1, name: 'Chicken Cutty', price: 17.0, category: 'Savory', is86d: false }]);
     if (path === '/api/menu-items/modifier-groups') return json([]);
-    if (path === '/api/orders?tableId=1') return json([{ orderId: 77, tableId: 1, status: 'open' }]);
+    if (path === '/api/orders/table/1?status=open') return json([{ orderId: 77, tableId: 1, status: 'open' }]);
     if (path === '/api/order-items/order/77') {
       return json([{ orderItemId: 50, menuItemId: 1, price: 17.0, quantity: 1, status: 'fired' }]);
     }

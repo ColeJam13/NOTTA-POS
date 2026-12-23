@@ -254,6 +254,8 @@ class JsonShapeIntegrationTest extends BaseIntegrationTest {
                 // The order screen reopening a check, and the Payment window
                 new Case("order", "server", "/api/orders/9001"),
                 new Case("orders-for-table", "server", "/api/orders/table/9001"),
+                // What the order screen asks when a table is tapped: its open order only
+                new Case("open-order-for-table", "server", "/api/orders/table/9001?status=open"),
                 new Case("order-items", "server", "/api/order-items/order/9001"),
                 new Case("order-item-modifiers", "server", "/api/order-item-modifiers/order/9001"),
                 new Case("order-check", "server", "/api/orders/9001/check"),
