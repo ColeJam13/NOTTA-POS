@@ -14,7 +14,15 @@
 #         7. do all of that without writing its database queries to the log
 #         8. say which PostgreSQL it found itself talking to, and, when a
 #            version was asked for, be on that one
-#       Then it stops the jar.
+#         9. refuse a sign-in that comes through a tunnel, as long as nobody
+#            has told it that there is one
+#       Then it stops the jar, starts it again with the three tunnel settings
+#       from application-local.properties.example switched on, and checks that
+#        10. a sign-in through the tunnel works
+#        11. wrong PINs pause the visitor who typed them and nobody else
+#        12. a device on the home network cannot dodge the pause by making up
+#            an address
+#       and stops it for good.
 #
 # WHY:  A "smoke test" is the quick check that a thing switches on at all,
 #       before any careful testing. The unit and integration tests run the
@@ -58,32 +66,41 @@ WORK_DIR="$(mktemp -d)"
 LOG="${WORK_DIR}/smoke-test.log"
 
 FAILED=0
+JAR_PID=""
 pass() { printf 'PASS  %s\n' "$*"; }
 miss() { printf 'FAIL  %s\n' "$*"; FAILED=1; }
 
-(cd "$WORK_DIR" && exec java -jar "$JAR" "--server.port=${PORT}") > "$LOG" 2>&1 &
-JAR_PID=$!
-
-# Whatever happens below, stop the jar and remove the folder on the way out
-cleanup() {
+stop_jar() {
+    [ -n "$JAR_PID" ] || return 0
     kill "$JAR_PID" 2>/dev/null
     wait "$JAR_PID" 2>/dev/null
-    rm -rf "$WORK_DIR"
+    JAR_PID=""
+}
+
+# Whatever happens below, stop the jar and remove the folder on the way out
+# shellcheck disable=SC2329   # It is used: "trap" below calls it when the script ends
+cleanup() {
+    stop_jar
+    rm -rf "${WORK_DIR:?}"
 }
 trap cleanup EXIT
 
-# Wait for the app to say it has started (up to 90 seconds), or to stop trying
-STARTED=0
-for _ in $(seq 1 90); do
-    if grep -q "Started NotaPosApplication" "$LOG"; then STARTED=1; break; fi
-    if ! kill -0 "$JAR_PID" 2>/dev/null; then break; fi
-    sleep 1
-done
-if [ "$STARTED" != "1" ]; then
+# Start the jar and wait for it to say it has started (up to 90 seconds), or to stop trying.
+# It starts twice in this script; each start begins a new log.
+start_jar() {
+    (cd "$WORK_DIR" && exec java -jar "$JAR" "--server.port=${PORT}") > "$LOG" 2>&1 &
+    JAR_PID=$!
+    for _ in $(seq 1 90); do
+        if grep -q "Started NotaPosApplication" "$LOG"; then return 0; fi
+        if ! kill -0 "$JAR_PID" 2>/dev/null; then break; fi
+        sleep 1
+    done
     echo "FAIL  the jar did not start. The end of its log:"
     tail -n 30 "$LOG"
     exit 1
-fi
+}
+
+start_jar
 pass "the jar starts by itself, from an empty folder"
 
 # curl -s: quiet. -o: where to put the body. -w '%{http_code}': print the status code.
@@ -177,6 +194,81 @@ elif [ "$DB_VERSION" = "$EXPECTED" ] || [ "${DB_VERSION%%.*}" = "$EXPECTED" ]; t
     pass "the database is PostgreSQL ${DB_VERSION}, the version asked for (${EXPECTED})"
 else
     miss "the database is PostgreSQL ${DB_VERSION}, but PostgreSQL ${EXPECTED} was asked for"
+fi
+
+# ----------------------------------------------------------------------------
+# Behind a tunnel
+# ----------------------------------------------------------------------------
+# With Cloudflare Tunnel, a program on the server (cloudflared) receives every visitor's
+# request and passes it on to http://localhost:8080. The app then sees only that program: plain
+# HTTP, from this machine. What the visitor really used is in headers cloudflared adds.
+# The requests below carry those headers. No tunnel is involved.
+
+# tunnel_sign_in <visitor's address> <PIN>: prints the status code of a sign-in as the app would
+# get it through a tunnel at https://notta.example.com
+tunnel_sign_in() {
+    curl -s -o /dev/null -w '%{http_code}' -X POST "http://127.0.0.1:${PORT}/api/staff/sign-in" \
+        -H 'Host: notta.example.com' -H 'Origin: https://notta.example.com' \
+        -H 'X-Forwarded-Proto: https' -H "CF-Connecting-IP: $1" \
+        -H 'Content-Type: application/json' -d "{\"pin\":\"$2\"}"
+}
+
+# 9. Not told about a tunnel: the browser says https, the app sees http, and it takes the
+# request for one from another site. This is why the settings are needed at all.
+STATUS="$(tunnel_sign_in 203.0.113.10 1234)"
+if [ "$STATUS" = "403" ]; then
+    pass "without the tunnel settings, a sign-in through a tunnel is refused (403)"
+else
+    miss "without the tunnel settings, a sign-in through a tunnel answered ${STATUS} (expected 403)"
+fi
+
+# Start again with the settings on. They are taken from the example file, by removing the "#"
+# as its reader would, so that what is tested is what is handed out.
+stop_jar
+grep -E '^#server\.(forward-headers-strategy|tomcat\.remoteip\.)' "${ROOT}/backend/application-local.properties.example" \
+    | sed 's/^#//' > "${WORK_DIR}/application-local.properties"
+SETTINGS="$(wc -l < "${WORK_DIR}/application-local.properties")"
+[ "$SETTINGS" = "3" ] || miss "application-local.properties.example holds ${SETTINGS} tunnel settings (expected 3)"
+start_jar
+
+# 10. The same sign-in again
+STATUS="$(tunnel_sign_in 203.0.113.10 1234)"
+if [ "$STATUS" = "200" ]; then
+    pass "with them, the same sign-in works"
+else
+    miss "with the tunnel settings, a sign-in through a tunnel answered ${STATUS} (expected 200)"
+fi
+
+# 11. Five wrong PINs pause a device. Two visitors must be two devices: the first is paused
+# (429, even for the right PIN) and the second is not.
+for guess in 9991 9992 9993 9994 9995; do tunnel_sign_in 203.0.113.10 "$guess" > /dev/null; done
+FIRST="$(tunnel_sign_in 203.0.113.10 1234)"
+SECOND="$(tunnel_sign_in 203.0.113.20 1234)"
+if [ "$FIRST" = "429" ] && [ "$SECOND" = "200" ]; then
+    pass "five wrong PINs pause that visitor (429) and not the next one (200)"
+else
+    miss "after five wrong PINs that visitor got ${FIRST} (expected 429) and another got ${SECOND} (expected 200)"
+fi
+
+# 12. A device on the home network talks to the app directly, at the machine's own address, and
+# can write any header it likes. The app must not believe it: with a new made-up address for
+# every guess, all five still count against the one real address.
+# (This is what "internal-proxies" is for. Left at its default, this check fails.)
+OWN_ADDRESS="$(hostname -I | cut -d' ' -f1)"
+direct_sign_in() {
+    curl -s -o /dev/null -w '%{http_code}' -X POST "http://${OWN_ADDRESS}:${PORT}/api/staff/sign-in" \
+        -H "CF-Connecting-IP: $1" -H 'Content-Type: application/json' -d "{\"pin\":\"$2\"}"
+}
+if [ -z "$OWN_ADDRESS" ]; then
+    miss "this machine has no network address, so made-up addresses could not be checked"
+else
+    for n in 1 2 3 4 5; do direct_sign_in "198.51.100.${n}" "999${n}" > /dev/null; done
+    STATUS="$(direct_sign_in 198.51.100.6 1234)"
+    if [ "$STATUS" = "429" ]; then
+        pass "a device on the home network is paused whatever address it makes up (429)"
+    else
+        miss "a device on the home network that makes up addresses answered ${STATUS} after five wrong PINs (expected 429)"
+    fi
 fi
 
 echo ""
