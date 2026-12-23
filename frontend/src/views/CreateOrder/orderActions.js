@@ -363,15 +363,19 @@ export const clearEmptyOrder = async (orderId) => {
  * Load every item from ALL open orders on a table, with menu item names,
  * modifiers, and kitchen notes attached.
  *
+ * Only the open order is asked for. This used to download every order the table had
+ * ever had and pick out the open one here. A paid check is never removed, so that
+ * answer grew with every check taken: after a year of service, about 2,900 orders
+ * and 660 kB each time a table was tapped, to find one.
+ *
  * @param {number} tableId - Table to look up
  * @returns {Promise<{orderId: number, items: Array}|null>} - The order to keep adding
  *          to plus its items, or null if the table has no open order
  */
 export const loadOpenOrderForTable = async (tableId) => {
-  const ordersResponse = await apiFetch(`/api/orders?tableId=${tableId}`);
-  const orders = await ordersResponse.json();
-
-  const openOrders = orders.filter(o => o.status === 'open');
+  // The backend does the picking (?status=open). The answer is a list with one order in
+  // it, or none: the database allows a table one open order at a time.
+  const openOrders = await getJson(`/api/orders/table/${tableId}?status=open`);
   if (openOrders.length === 0) return null;
 
   // Fetch menu items first (needed to turn menuItemId into a name)
