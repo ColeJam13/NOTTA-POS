@@ -15,6 +15,7 @@ The app is **one file**, `notta-pos.jar`, with the screens inside it. It needs J
 | This `notta.service` (read-only view, archive drives hidden, stops when out of memory) | **Not yet** | Yes |
 | The backup, its nightly timer, and putting a backup back | **Not yet** | Yes; the timer was set but not waited for |
 | `set-manager-pin.sh` | **Not yet** (an earlier version, pasted as SQL, was) | Yes |
+| The three settings for a tunnel | **Not yet** | Yes, on the development machine: behind a stand-in for Cloudflare, with a real browser. Never with Cloudflare itself |
 | The first install below, from an empty machine | In parts, by hand | Yes, except the firewall being switched on and the steps on a laptop or a phone |
 
 "A copy of it" is a throwaway Ubuntu 26.04 system with systemd 259, PostgreSQL 18.7, and Java 21, made on the development machine on 2026-12-23. It is not your hardware, your drives, or your network. The scripts are also tested on PostgreSQL 16 and 18 on every pull request (`deploy/linux-test.sh`).
@@ -25,7 +26,7 @@ The app is **one file**, `notta-pos.jar`, with the screens inside it. It needs J
 2. **Choose the first manager's PIN before the port is opened.** A new database has one manager whose PIN is 1234, and that is written in this public repository.
 3. **Back up before every update.** An update can change the database's tables, and only a backup undoes that.
 4. **Copy the backups to another machine now and then.** They are on the same drive as the database (see "Backups"), so they do not survive that drive.
-5. **No proxy in front of it, for now.** The app counts wrong PINs per address, and behind a program that passes requests on every phone would look like one device.
+5. **Nothing in front of it without the settings for it.** The app counts wrong PINs per address. Behind a program that passes requests on, every visitor looks like one device unless the app is told how to read who really asked. For Cloudflare Tunnel see "Behind a Cloudflare Tunnel"; for anything else, the settings there are not the right ones.
 
 ## What is where
 
@@ -365,6 +366,59 @@ sudo mv /mnt/staging/notta/app/VERSION.txt.before /mnt/staging/notta/app/VERSION
 
 Everything rung in since that backup is in `notta_pos_before_restore` and not in the app.
 
+## Behind a Cloudflare Tunnel
+
+Not needed for using the app at home. A tunnel lets people reach it from outside without a port being opened on the router: a program on the server, `cloudflared`, keeps a connection open to Cloudflare and passes each visitor's request to `http://localhost:8080`. Setting one up is not in this guide. What the **app** needs is.
+
+### Before the tunnel: who may visit
+
+**Decide this first, and switch it on before the address works.** Cloudflare Access can ask each visitor to prove who they are before anything reaches the app. Without it:
+
+- A PIN is four digits. The app pauses an address after five wrong ones, but somebody on the internet can use many addresses.
+- 40 wrong PINs within ten minutes, from any addresses together, pause sign-in for **everybody** for a minute. At home that takes someone on your Wi-Fi. With an open tunnel, anyone in the world could do it, as often as they like. (People already signed in are not affected.)
+
+Also:
+
+- **Use a name of its own**, such as `notta.your-domain.com`, not `your-domain.com` itself. Over https the app tells browsers "only ever use https for this name and every name under it", and they remember it for a year. On a bare domain that would cover your other sites as well.
+- Leave the "Remove visitor IP headers" option in Cloudflare off. With it on, the app cannot tell visitors apart.
+
+### The three settings
+
+They are in `application-local.properties.example`, with what each one does. Open the app's own settings file:
+
+```bash
+sudo nano /mnt/staging/notta/app/application-local.properties
+```
+
+and add these three lines, all of them, exactly as they are:
+
+```properties
+server.forward-headers-strategy=native
+server.tomcat.remoteip.internal-proxies=127.0.0.0/8,::1/128
+server.tomcat.remoteip.remote-ip-header=CF-Connecting-IP
+```
+
+Then restart the app:
+
+```bash
+sudo systemctl restart notta
+```
+
+Phones at home go on using the server's own address as before, and are counted by their own addresses. The settings do no harm while there is no tunnel.
+
+### Check it without a tunnel
+
+This sends a sign-in dressed the way a tunnel would send it, with a PIN nobody should have:
+
+```bash
+curl -s -o /dev/null -w '%{http_code}\n' -X POST http://localhost:8080/api/staff/sign-in -H 'Host: notta.example.com' -H 'Origin: https://notta.example.com' -H 'X-Forwarded-Proto: https' -H 'CF-Connecting-IP: 203.0.113.10' -H 'Content-Type: application/json' -d '{"pin":"0000"}'
+```
+
+- `401` is right: the app read the headers, looked at the PIN, and did not know it.
+- `403` means the settings are not on (or one of them is misspelled).
+
+When the tunnel is running, type five wrong PINs on a phone with Wi-Fi off. The Staff screen, on another device, should list that phone's own address under PAUSED TERMINALS, not `127.0.0.1`.
+
 ## When a manager forgets their PIN
 
 If another manager can sign in, they set a new one on the STAFF screen. If nobody can:
@@ -404,6 +458,8 @@ sudo journalctl -u notta -f
 | `Job for notta-backup.service failed` | The same: `sudo journalctl -u notta-backup -n 20`. |
 | Works on the server, phone says "can't reach this site" | The firewall rule's range (step 8), the phone on mobile data, or a wrong address. `sudo ufw status` lists the rule. |
 | Every PIN is refused with a wait | Wrong PINs paused that device, five minutes at most. |
+| Through a tunnel, the PIN pad appears but no PIN works, with no wait | The three settings are off. See "Behind a Cloudflare Tunnel". |
+| Through a tunnel, one person's wrong PINs pause everybody | The same, or "Remove visitor IP headers" is on in Cloudflare. |
 
 ## Checklist for the real server
 
@@ -417,3 +473,4 @@ What nobody has yet seen work there. Please say which did not go as written.
 - [ ] The app started under the new `notta.service`, and a phone still opens it.
 - [ ] After a restart of the whole server, `~/notta.sh status` says active, active, answering, with nothing typed.
 - [ ] `~/notta.sh start` prints the address your phone uses. If not, write yours in at the top of the script.
+- [ ] If you add the settings for a tunnel: the `curl` line under "Check it without a tunnel" answers 401, and a phone at home still signs in.

@@ -23,3 +23,29 @@ spring.datasource.password=put-your-database-password-here
 # when you are done, and leave it off on a server: the values include everything people
 # type and the hashes of their PINs.
 #logging.level.org.hibernate.orm.jdbc.bind=TRACE
+
+# ----------------------------------------------------------------------------
+# Behind a tunnel (for a server, and only with Cloudflare Tunnel)
+# ----------------------------------------------------------------------------
+# Leave these three off unless a tunnel is running. All three belong together: remove the
+# "#" from all of them, or from none, and restart the app.
+#
+# WHY: with a tunnel, a small program on the server (cloudflared) receives every visitor's
+# request and passes it to the app. The app then sees one visitor, this machine, over plain
+# http. It refuses every sign-in, because the browser says it is on an https address; and
+# if it did not, one person's wrong PINs would pause sign-in for everybody. cloudflared
+# writes down who really asked, and how, in extra lines ("headers") on each request. These
+# settings tell the app to read them.
+
+# Believe those headers. ("native": let the web server inside the app, Tomcat, do it.)
+#server.forward-headers-strategy=native
+
+# WHOM to believe: only programs on this machine itself, which is where cloudflared runs.
+# This is a security setting. Without it the app also believes every device on the home
+# network, and one of those could invent a new address for each PIN it guesses and never
+# be paused. No spaces in the list.
+#server.tomcat.remoteip.internal-proxies=127.0.0.0/8,::1/128
+
+# WHICH header holds the visitor's address: the one Cloudflare writes itself. (The better
+# known X-Forwarded-For can begin with whatever the visitor chose to send.)
+#server.tomcat.remoteip.remote-ip-header=CF-Connecting-IP

@@ -14,7 +14,7 @@ Read these first. They are short and they matter.
 2. **Change the first manager's PIN before any other device connects.** A new database has one manager whose PIN is 1234, and that PIN is written in this public repository. The app makes that manager choose a new PIN at the first sign-in (step 5). Do it on the machine itself, before step 7 lets other devices in.
 3. **Back up before every update** (the "Updating" section). An update can change the database's tables, and only a backup undoes that.
 4. **Sign-in and wrong-PIN protection must be in the build** (pull requests #281 to #283). Any package made from `main` after 21 November 2026 has them.
-5. **No proxy in front of it, for now.** The app counts wrong PINs per device address. If a program that passes requests on (a reverse proxy) is ever put in front of the app, every phone would look like one device unless the proxy hands over the real address and the app is told to read it (`server.forward-headers-strategy`). This guide uses no proxy.
+5. **No proxy in front of it.** The app counts wrong PINs per device address. Behind a program that passes requests on (a reverse proxy, a tunnel), every phone looks like one device unless the app is told how to read who really asked. The settings for one such program, Cloudflare Tunnel, are in `application-local.properties.example`; what else it takes is in `linux-host.md`, under "Behind a Cloudflare Tunnel". This guide uses no proxy.
 
 ## What you need
 
