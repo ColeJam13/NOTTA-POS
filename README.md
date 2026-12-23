@@ -112,9 +112,9 @@ For a machine that is only going to *use* the app (a home test host, and later a
 ./package.sh
 ```
 
-This leaves `release/notta-pos/` (and the same folder zipped): `notta-pos.jar`, Windows start and backup scripts, the settings file to fill in, the seed data, and the guide. Started with `java -jar notta-pos.jar`, it serves the screens and the API together at `http://<that machine>:8080`.
+This leaves `release/notta-pos/` (and the same folder zipped): `notta-pos.jar`, Windows start and backup scripts, a Linux service with a nightly backup (in the folder `linux`), the settings file to fill in, the seed data, and the guides. Started with `java -jar notta-pos.jar`, it serves the screens and the API together at `http://<that machine>:8080`.
 
-**`Documentation/test-host.md`** is the step-by-step for a Windows machine with nothing installed, including the firewall rule, backups, and updating.
+**`Documentation/test-host.md`** is the step-by-step for a Windows machine with nothing installed, including the firewall rule, backups, and updating. **`Documentation/linux-host.md`** is the same for an Ubuntu server, where the app runs as a service.
 
 ## Tests
 

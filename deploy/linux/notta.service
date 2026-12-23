@@ -1,0 +1,81 @@
+# ============================================================================
+# NOTTA-POS as a Linux service           /etc/systemd/system/notta.service
+# ============================================================================
+# WHAT: Tells systemd (the program that starts everything on this machine) how
+#       to run the app: as whom, after what, and what it may touch. With this
+#       in place the app starts at boot and comes back by itself after a crash.
+#
+# HOW TO PUT IT IN PLACE, and how to go back to the file it replaces:
+#       Documentation/linux-host.md
+#
+# IF YOUR SERVER DIFFERS, four things in here name something on it:
+#       the database service   postgresql@18-main  (18 is PostgreSQL's version)
+#       the drive              /mnt/staging
+#       the app's folder       /mnt/staging/notta/app  (on two lines)
+#       the time zone          America/New_York
+# ============================================================================
+
+[Unit]
+Description=NOTTA-POS restaurant point of sale
+
+# Start after the database: the app stops at start-up if nobody answers there.
+# This is the real database service. Plain "postgresql" is only a wrapper that
+# says "started" before the database is up. The version is part of the name, so
+# after moving to PostgreSQL 19 both lines must say postgresql@19-main.
+# "Wants" and not "Requires": if the database is down, the app keeps trying every
+# 10 seconds (see Restart below) and comes up by itself once the database does.
+Wants=postgresql@18-main.service
+After=postgresql@18-main.service network.target
+
+# Only run while the drive is mounted. Without the drive, /mnt/staging is an
+# empty folder on the system drive, and things would be written to the wrong place.
+RequiresMountsFor=/mnt/staging
+
+[Service]
+# Run as NOTTA's own account, which cannot log in and owns nothing else, from
+# the app's folder (the app looks for its settings file where it is started)
+User=notta
+Group=notta
+WorkingDirectory=/mnt/staging/notta/app
+
+# -Xmx512m                     the most memory the app's data may take
+# -XX:+ExitOnOutOfMemoryError  if that runs out, stop at once. Without it a Java
+#                              program can limp on half-working; with it, systemd
+#                              sees a crash and starts a fresh one
+# -Duser.timezone              the restaurant's clock. The server's own is on UTC
+ExecStart=/usr/lib/jvm/java-21-openjdk-amd64/bin/java -Xmx512m -XX:+ExitOnOutOfMemoryError -Duser.timezone=America/New_York -jar notta-pos.jar
+
+# Java exits with 143 on a normal stop; don't count that as a crash
+SuccessExitStatus=143
+# After a crash, wait 10 seconds and start again, as often as it takes
+Restart=on-failure
+RestartSec=10
+
+# ----------------------------------------------------------------------------
+# What the app may touch
+# ----------------------------------------------------------------------------
+# If someone ever found a way to make the app do their bidding, these lines decide
+# how far they would get. The app writes nothing but temporary files (that was
+# checked by recording every file it opened), so it needs very little.
+
+# The app can never gain more rights than it starts with, by any program it runs
+NoNewPrivileges=yes
+# Every drive is read-only to the app. (It was "full", which covers only the
+# system's own folders.) /dev, /proc, and /sys are not part of this: they are not on
+# a drive, and the usual rules about which account may do what still hold there
+ProtectSystem=strict
+# Its own private /tmp, the one place for files it can write to. No other program
+# sees it, and it is emptied when the app stops
+PrivateTmp=yes
+# Home folders cannot be opened or listed
+ProtectHome=yes
+# Other drives do not exist for the app: it sees an empty folder where /mnt and
+# /media are, so the archive drives cannot be read, whatever they are called...
+TemporaryFileSystem=/mnt:ro /media:ro
+# ...and then its own folder is put back, for reading only. The settings file with
+# the database password is in there; the database's files and the backups are not.
+BindReadOnlyPaths=/mnt/staging/notta/app
+
+[Install]
+# Start at boot, with the machine's other services
+WantedBy=multi-user.target

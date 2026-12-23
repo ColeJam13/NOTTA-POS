@@ -10,8 +10,9 @@
 #       address.
 #
 #       Beside the jar it puts everything else the other machine needs: the
-#       Windows start and backup scripts, the settings file to fill in, the
-#       seed data, and the step-by-step guide. The whole folder is also zipped.
+#       Windows start and backup scripts, the Linux service and scripts (in the
+#       folder "linux"), the settings file to fill in, the seed data, and the
+#       two step-by-step guides. The whole folder is also zipped.
 #
 # WHY:  While developing, the app is two programs (start.sh runs both, on two
 #       ports), which needs Node.js and Maven and two addresses that must know
@@ -26,7 +27,8 @@
 # tests are skipped by default for that reason, and because the backend's
 # tests need Docker running.
 #
-# What to do with the result: Documentation/test-host.md
+# What to do with the result: Documentation/test-host.md (Windows) or
+# Documentation/linux-host.md (Linux)
 # ============================================================================
 
 # -e: stop at the first command that fails. -u: a misspelled variable is an error.
@@ -112,6 +114,7 @@ cp "$JAR"                                                   "$RELEASE_DIR/notta-
 cp "${ROOT}/backend/application-local.properties.example"   "$RELEASE_DIR/"
 cp "${ROOT}/backend/peach-blossom-seed-data.sql"            "$RELEASE_DIR/"
 cp "${ROOT}/Documentation/test-host.md"                     "$RELEASE_DIR/"
+cp "${ROOT}/Documentation/linux-host.md"                    "$RELEASE_DIR/"
 
 # The Windows scripts: start-notta-pos and backup-notta-pos, each as a .ps1 (the script)
 # and a .cmd (the file to double-click, which runs the script).
@@ -121,6 +124,17 @@ cp "${ROOT}/Documentation/test-host.md"                     "$RELEASE_DIR/"
 for script in "${ROOT}"/deploy/windows/*.ps1 "${ROOT}"/deploy/windows/*.cmd; do
     sed -e 's/\r$//' -e 's/$/\r/' "$script" > "$RELEASE_DIR/$(basename "$script")"
 done
+
+# The Linux files: the service, the backup and its timer, and three scripts. They go in a
+# folder of their own, since nobody needs both sets. Linux wants the opposite of the above:
+# a script whose lines end in CR LF does not start at all, so any CR is taken out.
+mkdir -p "$RELEASE_DIR/linux"
+for file in "${ROOT}"/deploy/linux/*; do
+    sed -e 's/\r$//' "$file" > "$RELEASE_DIR/linux/$(basename "$file")"
+done
+# Mark the scripts as programs that can be run. (The zip cannot carry this mark; the folder
+# can, and the guide's "install" commands set it again either way.)
+chmod 755 "$RELEASE_DIR"/linux/*.sh
 
 # Which code this is, so that months later the machine can still say what it is running.
 # "git describe --always --dirty" prints the commit's short ID, with "-dirty" added if
@@ -147,4 +161,4 @@ say "To try it on this machine (PostgreSQL running, and the backend from start.s
 say "  cd release/notta-pos && cp ../../backend/application-local.properties . && java -jar notta-pos.jar"
 say "  then open http://localhost:8080"
 say ""
-say "To put it on another machine: Documentation/test-host.md"
+say "To put it on another machine: Documentation/test-host.md (Windows), Documentation/linux-host.md (Linux)"

@@ -1,0 +1,41 @@
+# ============================================================================
+# One backup of NOTTA's database  /etc/systemd/system/notta-backup.service
+# ============================================================================
+# WHAT: Runs backup-notta.sh once. notta-backup.timer starts it every night.
+#       To make a backup now (before an update, every time):
+#           sudo systemctl start notta-backup
+#       It returns when the backup is finished, and says so if it failed. What
+#       the script said is in:  sudo journalctl -u notta-backup -n 20
+#
+# TO KEEP BACKUPS SOMEWHERE ELSE, change the folder on the three lines marked
+#       (folder) below; nothing else names it. Not on the system drive, and not on
+#       an archive drive: the script refuses the first and cannot write to the
+#       second. Make the new folder first (Documentation/linux-host.md says how).
+# ============================================================================
+
+[Unit]
+Description=Back up the NOTTA-POS database
+After=postgresql@18-main.service
+# (folder) Only run while the drive it is on is mounted
+RequiresMountsFor=/mnt/staging/notta/backups
+
+[Service]
+# "oneshot": a job that runs and ends, unlike the app, which keeps running
+Type=oneshot
+
+# PostgreSQL lets the "postgres" Linux account in without a password when it asks
+# from this machine, so there is no password in the script or here
+User=postgres
+Group=postgres
+# (folder)
+ExecStart=/usr/local/bin/backup-notta.sh /mnt/staging/notta/backups
+
+# "postgres" is a powerful account, so the job gets the same limits as the app: no
+# extra rights, no home folders, its own /tmp, and the whole machine read-only...
+NoNewPrivileges=yes
+ProtectHome=yes
+PrivateTmp=yes
+ProtectSystem=strict
+# (folder) ...except the backups folder. The "-" means "carry on if it is missing":
+# the script then says so in plain words, where systemd would give a number
+ReadWritePaths=-/mnt/staging/notta/backups
